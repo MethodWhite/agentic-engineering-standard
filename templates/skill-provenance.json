@@ -1,0 +1,14 @@
+{
+  "skill_name": "",
+  "canonical_source_url": "",
+  "upstream_commit": "",
+  "license": "",
+  "installed_files": [
+    {"path": "", "sha256": ""}
+  ],
+  "reviewed_at": "YYYY-MM-DD",
+  "reviewed_by": "",
+  "review_notes": "Reviewed exact contents, supporting files, scripts, URLs, permissions and side effects. No production access.",
+  "verified_load_paths": [],
+  "next_review_or_version": ""
+}
