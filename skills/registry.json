@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "description": "Task profiles and pinned upstream sources for on-demand, reviewed Agent Skills acquisition. Links identify exact files and commits; re-check upstream before using.",
+  "profiles": {
+    "software-change": [
+      "developed-secure",
+      "test-driven-development",
+      "systematic-debugging",
+      "verification-before-completion"
+    ],
+    "security-review": [
+      "app-secure",
+      "code-review-security",
+      "secrets-scan"
+    ],
+    "agentic-product": [
+      "agentic-ai-risk-assess"
+    ],
+    "multi-agentic": [
+      "agentic-ai-risk-assess",
+      "multi-agentic-threat-model"
+    ],
+    "mcp": [
+      "mcp-server-review",
+      "mcp-builder"
+    ],
+    "frontend-react": [
+      "frontend-design",
+      "vercel-react-best-practices",
+      "webapp-testing"
+    ],
+    "documentation": [
+      "cognitive-doc-design"
+    ]
+  },
+  "skills": {
+    "developed-secure": {
+      "source": "https://github.com/MethodWhite/agentic-engineering-standard",
+      "path": "local global skill",
+      "note": "Existing MethodWhite skill; check this user's installed SKILL.md."
+    },
+    "app-secure": {
+      "source": "https://github.com/MethodWhite/agentic-engineering-standard",
+      "path": "local global skill",
+      "note": "Existing MethodWhite skill; check this user's installed SKILL.md."
+    },
+    "test-driven-development": {
+      "source": "https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/test-driven-development/SKILL.md",
+      "license": "MIT",
+      "supporting_files": [
+        "https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/test-driven-development/writing-good-tests.md"
+      ]
+    },
+    "systematic-debugging": {
+      "source": "https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/systematic-debugging/SKILL.md",
+      "license": "MIT",
+      "supporting_files": [
+        "https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/systematic-debugging/root-cause-tracing.md",
+        "https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/systematic-debugging/defense-in-depth.md",
+        "https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/systematic-debugging/condition-based-waiting.md"
+      ]
+    },
+    "verification-before-completion": {
+      "source": "https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/verification-before-completion/SKILL.md",
+      "license": "MIT"
+    },
+    "code-review-security": {
+      "source": "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/code-security-skills/skills/code-review-security/SKILL.md",
+      "license": "CC-BY-4.0",
+      "supporting_files": [
+        "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/code-security-skills/plays/code-review-security.md",
+        "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/code-security-skills/templates/finding.md"
+      ]
+    },
+    "secrets-scan": {
+      "source": "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/code-security-skills/skills/secrets-scan/SKILL.md",
+      "license": "CC-BY-4.0"
+    },
+    "agentic-ai-risk-assess": {
+      "source": "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/skills/agentic-ai-risk-assess/SKILL.md",
+      "license": "CC-BY-4.0",
+      "supporting_files": [
+        "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/plays/agentic-ai-risk-assess.md",
+        "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/templates/finding.md"
+      ]
+    },
+    "mcp-server-review": {
+      "source": "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/skills/mcp-server-review/SKILL.md",
+      "license": "CC-BY-4.0",
+      "supporting_files": [
+        "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/plays/mcp-server-review.md",
+        "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/templates/finding.md"
+      ]
+    },
+    "multi-agentic-threat-model": {
+      "source": "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/skills/multi-agentic-threat-model/SKILL.md",
+      "license": "CC-BY-4.0",
+      "supporting_files": [
+        "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/plays/multi-agentic-threat-model.md",
+        "https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/templates/finding.md"
+      ]
+    },
+    "mcp-builder": {
+      "source": "https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/mcp-builder/SKILL.md",
+      "note": "Official Anthropic skill; confirm license and supporting files before copying."
+    },
+    "frontend-design": {
+      "source": "https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/frontend-design/SKILL.md",
+      "note": "Official Anthropic skill; confirm license and supporting files before copying."
+    },
+    "webapp-testing": {
+      "source": "https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/webapp-testing/SKILL.md",
+      "note": "Official Anthropic skill; confirm license and supporting files before copying."
+    },
+    "vercel-react-best-practices": {
+      "source": "https://github.com/vercel-labs/agent-skills/blob/18e8440f8e9eebe072fe1617bf19af957e942a97/skills/react-best-practices/SKILL.md",
+      "note": "Official Vercel skill package; inspect full package and license before copying."
+    },
+    "redhat-secure-by-design": {
+      "source": "https://github.com/RedHatProductSecurity/prodsec-skills/blob/d7014af4efaeab0710fcb201a2022104717e086b/ge-core/secure-by-design/SKILL.md",
+      "license": "verify repository license and skill metadata before install"
+    },
+    "redhat-web-application-security": {
+      "source": "https://github.com/RedHatProductSecurity/prodsec-skills/blob/d7014af4efaeab0710fcb201a2022104717e086b/ge-core/web-application-security/SKILL.md",
+      "license": "verify repository license and skill metadata before install"
+    },
+    "redhat-ai-systems-security": {
+      "source": "https://github.com/RedHatProductSecurity/prodsec-skills/blob/d7014af4efaeab0710fcb201a2022104717e086b/ge-core/ai-systems-security/SKILL.md",
+      "license": "verify repository license and skill metadata before install"
+    },
+    "redhat-agent-to-mcp-server-auth": {
+      "source": "https://github.com/RedHatProductSecurity/prodsec-skills/blob/d7014af4efaeab0710fcb201a2022104717e086b/module/skills/agent-to-mcp-server-auth/SKILL.md",
+      "license": "verify repository license and skill metadata before install"
+    },
+    "openai-security-best-practices": {
+      "source": "https://github.com/openai/skills/blob/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-best-practices/SKILL.md",
+      "note": "Official Codex skills catalog; inspect any bundled references and current version."
+    },
+    "openai-security-threat-model": {
+      "source": "https://github.com/openai/skills/blob/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/security-threat-model/SKILL.md",
+      "note": "Official Codex skills catalog; inspect any bundled references and current version."
+    },
+    "semgrep-code-security": {
+      "source": "https://github.com/semgrep/skills/blob/68177b8830f96cd9d10dacbb14dde2566360503d/skills/code-security/SKILL.md",
+      "note": "Collection is marked beta; pair guidance with actual Semgrep rules/tool output and tests."
+    },
+    "semgrep-llm-security": {
+      "source": "https://github.com/semgrep/skills/blob/68177b8830f96cd9d10dacbb14dde2566360503d/skills/llm-security/SKILL.md",
+      "note": "Collection is marked beta; use for LLM/agent features only and independently verify claims."
+    },
+    "gentleman-pytest": {
+      "source": "https://github.com/Gentleman-Programming/Gentleman-Skills/blob/c8036a37893679dc5e942484975405d39689c63b/curated/pytest/SKILL.md",
+      "note": "Community-curated; inspect source, license and dependencies before installation."
+    },
+    "cognitive-doc-design": {
+      "source": "installed local skill at ~/.agents/skills/cognitive-doc-design/SKILL.md",
+      "note": "Existing installed Gentleman Programming skill; applies to docs needing fast comprehension."
+    }
+  }
+}

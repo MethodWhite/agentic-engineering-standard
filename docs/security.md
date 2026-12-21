@@ -44,3 +44,7 @@ For MCP, follow the current protocol Authorization and Security Best Practices d
 For installed skills, evaluate the separate **OWASP Agentic Skills Top 10 (AST10)** risks: malicious skills, supply-chain compromise, over-privilege, insecure metadata, untrusted external instructions, weak isolation, update drift, poor scanning, absent governance, and unsafe cross-platform reuse. Treat AST10 as an emerging checklist/project, not certification. Pin reviewed versions, maintain an inventory/owner, diff updates, inspect scripts and URLs, sandbox when possible, and remove access when no longer needed.
 
 The older OWASP LLM Top 10/ASVS and NIST SSDF remain useful for general app controls, but are not substitutes for these agentic-specific overlays. Use MAESTRO/ATLAS/OWASP based on system shape; avoid checklist cargo-culting.
+
+## Skill onboarding evidence
+
+A skill is a supply-chain dependency even when it contains only Markdown: natural-language instructions can redirect tool use. Before installation, inspect the exact pinned source and all files the skill references; record canonical URL, commit, license, SHA-256, capability/permission scope, and why the current task needs it. Do not execute bundled scripts during review. If scripts are needed, audit their filesystem/network/process effects and dependencies before execution. Load only the reviewed copy, validate its instructions against owner policy, and re-check diffs on updates. See `skills/registry.json` and `scripts/check-skill-coverage.py`.

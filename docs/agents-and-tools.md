@@ -33,3 +33,11 @@ The Agent Skills format (agentskills.io) provides portability; it does not certi
 A candidate is admitted only after: source/provenance/license check; maintenance/release check; content and script inspection; referenced URL/dependency review; capability/permission mapping; behavior test in a disposable project; cross-platform adapter check; owner and version pin. Reject if it requests secrets, unrestricted shell/network, hidden side effects, mutable remote instructions without pinning, or conflicts with owner policy. Re-review updates and remove skills that are stale or unused.
 
 Do not treat installs/download counts, stars or an author's reputation as evidence of secure behavior. Public registries are a supply-chain channel; use them as discovery only, then verify from the canonical source.
+
+## Automatic skill readiness and acquisition
+
+Before non-trivial work, select the smallest applicable profile from `skills/registry.json` and run `python3 scripts/check-skill-coverage.py --profile <profile>`. Profiles distinguish normal software change, security review, agentic product, multi-agent system, MCP work, and React frontend work. Do not install skills irrelevant to the current task.
+
+Owner standing authorization: when a required, relevant skill is missing, autonomously obtain the exact upstream skill from the registry, review provenance/license/content/scripts/references first, install only that skill and required supporting references into a shared compatible skill root, record source commit and SHA-256, then verify that the current agent can load it. Never pipe remote content to a shell. If a source/license is unclear, a skill requires unsafe permissions, or a platform needs credential/admin authorization, do not silently bypass it; use safe available guidance and report the precise blocker. If the skill is available, load its `SKILL.md` before acting; presence alone is not use.
+
+The coverage script is a local readiness check, not a security scanner and not proof that a client loaded a skill. Confirm the active agent's effective skill list/context when practical. Update the registry only after a source review; pin revisions and re-review changed content. See [the curated skill registry](skills/registry.json) for exact canonical paths and selection notes.
