@@ -2,6 +2,8 @@
 
 MCP servers are privileged integrations, not ordinary packages or “just tools.” This policy covers servers an agent uses or builds, including local stdio processes and remote HTTP/Streamable HTTP services. An MCP is not required by default; use the least-capability option that meets the task.
 
+**Quick path:** before first use, complete the [MCP server record](../templates/mcp-server-record.md), review the pinned source, configure minimum access, then execute the completion checklist below in a safe fixture/staging environment. For an already approved server, re-open the record and repeat the relevant checks whenever its version, endpoint, permissions, tools or credentials change.
+
 ## 1. Select and approve
 
 Before adding a server, write a short RCTF/use-case record: task need, owner, data and tools needed, alternatives considered (including no MCP), client/runtime, and expected lifetime. Reject installs justified only by popularity or availability. A connected server is not permission to call every tool it exposes.
@@ -41,7 +43,16 @@ Inventory enabled servers and tool grants. Monitor availability, auth denials, u
 
 ## Completion gate
 
-Do not call MCP integration complete until source review, least-privilege configuration, actual runtime load, positive and negative tests, monitoring/rollback, and independent evidence review have passed. If any step cannot be exercised safely, mark the integration **not validated** and keep the iteration open. MCP install authorization never authorizes unrelated tool calls, data changes or production actions.
+Do not call an MCP integration complete until each applicable item is checked and evidence is recorded in the server record:
+
+- [ ] Pinned source review, provenance, license and dependencies completed.
+- [ ] Tools/resources, data exposure, threats and least-privilege configuration reviewed.
+- [ ] Intended runtime loaded the expected server and only declared capabilities.
+- [ ] Positive and negative tests passed in a safe fixture/staging context.
+- [ ] Monitoring/alert behavior and resource/error handling were exercised for the relevant observation window.
+- [ ] Rollback/removal path is documented and verified; independent review completed when risk warrants it.
+
+If any applicable step cannot be exercised safely, mark the integration **not validated** and keep the iteration open. MCP install authorization never authorizes unrelated tool calls, data changes or production actions.
 
 ## Protocol references
 
