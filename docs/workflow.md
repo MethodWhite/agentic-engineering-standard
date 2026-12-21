@@ -1,0 +1,50 @@
+# Standard workflow
+
+## 0. Intake (RCTF)
+
+Every non-trivial task brief states:
+
+- **Role**: capability/persona required, not a vendor identity.
+- **Context**: project, branch, constraints, prior evidence, out-of-scope systems.
+- **Task**: concrete objective and acceptance criteria.
+- **Format**: artifacts, tests, report, commit/PR expectations.
+
+Clarify only material ambiguity. Do not ask the user to repeat information already available and verified.
+
+## 1. Classify and set scope
+
+Classify as `tiny`, `normal`, `high-risk`, or `production/irreversible`. Identify data, auth, payments, secrets, dependencies, infrastructure, affected projects, and rollback. Preserve unrelated changes. Do not cross repository/brand boundaries.
+
+## 2. Specify and plan (SDD)
+
+For normal/high-risk work, record the behavior and non-goals, acceptance examples, domain invariants, design choices, migration/compatibility, security abuse cases, test plan, rollout and rollback. Keep a small bugfix spec proportionate. Reuse the project's existing spec format; do not impose a second framework's artifact tree.
+
+Use an architecture/context note (ArDD-style) when architecture knowledge materially affects correctness. Treat it as complementary context, not a replacement for a change-specific spec.
+
+Gate: human approval for high-impact scope, destructive data operations, production changes, secrets/identity, or unclear reversibility. Routine local changes may proceed autonomously within the approved task.
+
+## 3. Branch and isolate
+
+Use a project-owned repository and neutral branch prefix (`feature/`, `fix/`, `secure/`, `docs/`, `chore/`, `release/`). No agent/tool prefixes. Use worktrees only for meaningful parallelism or isolation; no worktree ceremony for a small single-file fix. Never overwrite pre-existing user changes.
+
+## 4. Implement with tests
+
+Use TDD when practical: add a test that fails for the intended reason, implement the smallest change, then refactor. For legacy or hard-to-test behavior, first characterize current behavior and document why strict red-first is impractical. Use BDD/ATDD examples for cross-role/user workflow acceptance. Avoid tests that merely restate implementation details.
+
+## 5. Verify and review
+
+Run focused tests, then relevant full suite/build/lint/type/security/dependency checks. Verify migrations, backward compatibility and generated artifacts. Report commands and exact results, including exclusions and environment caveats. Never weaken tests or claim unrun checks passed.
+
+High-risk changes receive an independent review focused on spec compliance, code quality and security. Parallel agents are optional and risk/value-based, with non-overlapping RCTF briefs and a single integrator.
+
+## 6. Integrate and release
+
+Commit reviewable units with conventional, meaningful messages. CI must pass before merge/release. Deploy progressively (staging/canary where available), observe health, and keep a tested or explicitly verified rollback. Human approval is required for production/destructive actions unless a separate explicit standing authorization covers the exact action.
+
+## 7. Close the loop
+
+Update specs/runbooks/ADRs only when the durable truth changed. Record evidence, known gaps, residual risks, and next step. Do not add process artifacts for a trivial edit.
+
+## Fast lane
+
+For typo/docs-only/obviously local trivial changes: inspect scope → edit → quick relevant check → report. Still preserve unrelated work, use neutral branch names if branching, and do not skip security gates when the change touches a security boundary.
