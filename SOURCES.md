@@ -46,3 +46,7 @@ This survey is a curated, non-exhaustive landscape, not a claim to enumerate eve
 - Superpowers workflow skills: https://github.com/obra/Superpowers.
 
 Catalog quality varies by skill and release; these links are a candidate pool, not an endorsement or install list.
+- MCP Specification release 2026-07-28: https://modelcontextprotocol.io/specification/2026-07-28 (protocol baseline; pin the relevant version per implementation).
+- MCP Authorization for release 2026-07-28: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization (remote HTTP auth baseline).
+- MCP Specification release 2026-07-28: https://modelcontextprotocol.io/specification/2026-07-28 (protocol baseline; pin the relevant version per implementation).
+- MCP Authorization for release 2026-07-28: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization (remote HTTP auth baseline).

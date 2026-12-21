@@ -16,6 +16,7 @@ Do not infer permission from tool availability. Pause only at material ambiguity
 ## Skills and MCPs
 
 - Skills are instructions; MCPs are connected capabilities. Evaluate separately.
+- MCP servers follow the full lifecycle in [MCP governance](mcp-governance.md); the `mcp` skill profile is review/build guidance, not an allowlist or permission grant. Record each enabled server with the [MCP server record](../templates/mcp-server-record.md).
 - Select by task and threat model, not by popularity or “install everything.” Verify publisher/repository, maintenance, version/digest, license, permissions, data flow, telemetry, auth model, vulnerabilities and rollback.
 - Prefer read-only and scoped tools. Never expose production secrets to a general-purpose MCP; do not use global account/API keys when a zone/project-limited token suffices.
 - Keep portable policy in plain Markdown and project-specific adapters thin so Codex, OpenCode, Claude, Gemini and other agents can consume the same standard without vendor-prefixed branch names.
