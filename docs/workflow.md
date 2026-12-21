@@ -35,6 +35,17 @@ Use TDD when practical: add a test that fails for the intended reason, implement
 
 Run focused tests, then relevant full suite/build/lint/type/security/dependency checks. Verify migrations, backward compatibility and generated artifacts. Report commands and exact results, including exclusions and environment caveats. Never weaken tests or claim unrun checks passed.
 
+### Iteration validation gate (including agent skills and workflow changes)
+
+An iteration is not complete merely because files were installed, instructions were written, coverage is green, or an agent says it followed them. Before closing a change that introduces or changes a skill, adapter, workflow, automation, or CI path:
+
+1. **Load**: confirm the active runtime can discover and read the intended skill/instructions (not just that a file exists on disk).
+2. **Exercise**: run the actual applicable workflow on a bounded, representative task or safe fixture. For instruction-only skills, “run” means follow their prescribed steps against that fixture and capture the resulting evidence; do not execute arbitrary bundled code as a substitute.
+3. **Observe**: check expected intermediate and final behavior, including failure/negative paths where material. For ongoing services or monitoring, observe health over the declared window or perform a bounded simulation that exercises detection, alerting, recovery/acknowledgment and cleanup; one successful start is not proof of monitoring.
+4. **Verify**: run automated checks and inspect outputs/diffs independently. State exact commands/results and limits. If the workflow cannot safely be exercised, mark it **not validated**, explain the concrete blocker and leave the iteration open rather than claiming completion.
+
+Use proportionate fixtures and avoid production side effects or real secrets. The gate validates the end-to-end path that changed; it does not require replaying every unrelated workflow on every small task.
+
 High-risk changes receive an independent review focused on spec compliance, code quality and security. Parallel agents are optional and risk/value-based, with non-overlapping RCTF briefs and a single integrator.
 
 ## 6. Integrate and release
@@ -43,7 +54,7 @@ Commit reviewable units with conventional, meaningful messages. CI must pass bef
 
 ## 7. Close the loop
 
-Update specs/runbooks/ADRs only when the durable truth changed. Record evidence, known gaps, residual risks, and next step. Do not add process artifacts for a trivial edit.
+Update specs/runbooks/ADRs only when the durable truth changed. Record evidence, known gaps, residual risks, and next step. Close the iteration only after the applicable workflow-validation gate above passes. Do not add process artifacts for a trivial edit.
 
 ## Fast lane
 
