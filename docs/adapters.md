@@ -26,3 +26,7 @@ References: Codex AGENTS guide https://developers.openai.com/codex/guides/agents
 A pointer alone is insufficient: each agent must load the policy content itself. On every new task/chat, the agent should read `README.md`, `docs/workflow.md`, `docs/not-our-workflow.md`, and `docs/security.md` from the configured canonical checkout (or fetch/read the public repository if not locally available) before taking action. Then load relevant detail docs and construct RCTF for substantial work. The agent must not ask the owner to repeat this requirement. If policy cannot be loaded, it must not make code/config/production changes and must state the blocker. It must distinguish “policy loaded” from “policy complied with.”
 
 Global adapter changes take effect only in sessions that load/reload them; start a fresh session after installing/updating an adapter and verify which instruction files the agent loaded.
+
+## User-facing closeout and learnings
+
+Agents should answer in the user's language and, when a task yields durable learning, end with a numbered learnings section (`Key Learnings` in English, `Aprendizajes clave` in Spanish, or a natural equivalent). Keep it short and evidence-based; omit it when there is genuinely nothing durable to capture. If passive memory capture is available, invoke it separately and report failures honestly—the visible section and persistent memory are distinct outputs.

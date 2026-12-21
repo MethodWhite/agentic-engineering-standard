@@ -56,6 +56,10 @@ Commit reviewable units with conventional, meaningful messages. CI must pass bef
 
 Update specs/runbooks/ADRs only when the durable truth changed. Record evidence, known gaps, residual risks, and next step. Close the iteration only after the applicable workflow-validation gate above passes. Do not add process artifacts for a trivial edit.
 
+### Key Learnings (localized task learnings)
+
+At task close, include a short, clearly labeled learnings section when the work produced durable, non-obvious knowledge, a corrected assumption, a gotcha, a decision, or a reusable workflow lesson. Use the user's language: `## Key Learnings:` in English or `## Aprendizajes clave:` in Spanish (and an equivalent natural heading in another language). Number concise, factual items grounded in evidence from this task; include what changed/was learned and why it matters. Do not invent lessons, repeat the task summary, disclose secrets, or pad the section with generic advice. If the task produced no durable learning, omit the section rather than fabricate one. Where an integrated memory system is available, use its supported passive-capture mechanism; the visible section is still required and is not proof that persistence succeeded.
+
 ## Fast lane
 
 For typo/docs-only/obviously local trivial changes: inspect scope → edit → quick relevant check → report. Still preserve unrelated work, use neutral branch names if branching, and do not skip security gates when the change touches a security boundary.
