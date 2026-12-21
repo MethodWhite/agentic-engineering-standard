@@ -19,3 +19,10 @@ For agents without shared-file support, generate/sync a thin adapter from this s
 - Tool configs define runtime integration and permissions, not the canonical process.
 
 References: Codex AGENTS guide https://developers.openai.com/codex/guides/agents-md ; Claude Code memory/instructions https://code.claude.com/docs/en/memory ; Gemini CLI configuration https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md ; OpenCode rules https://opencode.ai/docs/rules/ ; GitHub Copilot custom instructions https://docs.github.com/en/copilot/customizing-copilot/adding-repository-custom-instructions-for-github-copilot.
+
+
+## Mandatory task-start bootstrap
+
+A pointer alone is insufficient: each agent must load the policy content itself. On every new task/chat, the agent should read `README.md`, `docs/workflow.md`, `docs/not-our-workflow.md`, and `docs/security.md` from the configured canonical checkout (or fetch/read the public repository if not locally available) before taking action. Then load relevant detail docs and construct RCTF for substantial work. The agent must not ask the owner to repeat this requirement. If policy cannot be loaded, it must not make code/config/production changes and must state the blocker. It must distinguish “policy loaded” from “policy complied with.”
+
+Global adapter changes take effect only in sessions that load/reload them; start a fresh session after installing/updating an adapter and verify which instruction files the agent loaded.
