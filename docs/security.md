@@ -27,3 +27,20 @@ After a material defect, security finding, failed deploy or rollback: preserve e
 ## References
 
 Use current OWASP ASVS/Top 10, OWASP Top 10 for Agentic Applications, OWASP Agentic Security Initiative, NIST SSDF (SP 800-218), and applicable platform security docs. Pin versions/URLs used in each audit because these references evolve.
+
+## Agentic-specific security overlay (current baseline)
+
+Apply controls to two separate surfaces; do not conflate them:
+
+1. **AI-assisted engineering environment** — coding agents, skills, MCP servers, plugins, instruction/memory files, permissions, terminals, repository/CI access.
+2. **Agentic product/application** — a shipped system in which an agent reasons, calls tools, stores memory, delegates, or takes external actions.
+
+For agentic products, use the **OWASP Top 10 for Agentic Applications 2026** as a minimum threat checklist: ASI01 Goal Hijack, ASI02 Tool Misuse/Exploitation, ASI03 Identity/Privilege Abuse, ASI04 Agentic Supply Chain, ASI05 Unexpected Code Execution, ASI06 Memory/Context Poisoning, ASI07 Inter-Agent Communication, ASI08 Cascading Failures, ASI09 Human-Agent Trust Exploitation, ASI10 Rogue Agents. It is a risk taxonomy, not a complete control standard. Add a system-specific threat model and tests.
+
+Use **CSA MAESTRO** when multi-agent architecture or multiple trust layers make STRIDE-only analysis insufficient; map threats to actual components and controls rather than filling a framework diagram for its own sake. Use **MITRE ATLAS** to enrich adversary scenarios and mitigations with observed AI attack techniques. For adoption/operations, cross-check the joint CISA/ASD/NSA/CCCS/NCSC guidance: limit autonomy, least privilege, layered defenses, human oversight, monitoring and reassessment. NIST's AI Agent Standards Initiative is an active standards/research effort; do not describe its future work as a finalized control standard.
+
+For MCP, follow the current protocol Authorization and Security Best Practices docs: validate audience-bound tokens, do not pass through tokens, authenticate/authorize every request, scope permissions and resources, prevent confused-deputy/session-handle issues, validate origins/URLs, and design for prompt-injected tool content. MCP server installation is not itself authorization to use its full capabilities.
+
+For installed skills, evaluate the separate **OWASP Agentic Skills Top 10 (AST10)** risks: malicious skills, supply-chain compromise, over-privilege, insecure metadata, untrusted external instructions, weak isolation, update drift, poor scanning, absent governance, and unsafe cross-platform reuse. Treat AST10 as an emerging checklist/project, not certification. Pin reviewed versions, maintain an inventory/owner, diff updates, inspect scripts and URLs, sandbox when possible, and remove access when no longer needed.
+
+The older OWASP LLM Top 10/ASVS and NIST SSDF remain useful for general app controls, but are not substitutes for these agentic-specific overlays. Use MAESTRO/ATLAS/OWASP based on system shape; avoid checklist cargo-culting.

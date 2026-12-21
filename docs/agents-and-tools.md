@@ -20,3 +20,16 @@ Do not infer permission from tool availability. Pause only at material ambiguity
 - Prefer read-only and scoped tools. Never expose production secrets to a general-purpose MCP; do not use global account/API keys when a zone/project-limited token suffices.
 - Keep portable policy in plain Markdown and project-specific adapters thin so Codex, OpenCode, Claude, Gemini and other agents can consume the same standard without vendor-prefixed branch names.
 - ODD is excluded. GitNexus is excluded. Any integration that reintroduces either is not part of this standard unless the owner explicitly revises the rule.
+
+## Skill portfolio review (selection, not blanket install)
+
+The Agent Skills format (agentskills.io) provides portability; it does not certify safety. Use a small reviewed portfolio selected by capability:
+
+- **Vendor/agent official catalogs**: Anthropic `anthropics/skills` and OpenAI `openai/skills` for their supported agent/product tasks; treat these as source-owned references, not universal security validation.
+- **Security-focused**: evaluate Red Hat Product Security `prodsec-skills` and Semgrep `skills` for relevant secure coding; Semgrep labels its skill collection beta/generated from rules, so pair it with actual analyzers and tests.
+- **Agent-specific security**: use OWASP `secure-agent-playbook` and OWASP Agentic Skills Top 10 (AST10) as reference/checklist; assess their project maturity and pin revisions.
+- **Workflow and engineering quality**: Superpowers for TDD/debug/review practices; Gentleman-Skills for selected curated/community workflows; Vercel's `agent-skills` for applicable frontend practices. Do not assume every skill in a collection is relevant or independently reviewed.
+
+A candidate is admitted only after: source/provenance/license check; maintenance/release check; content and script inspection; referenced URL/dependency review; capability/permission mapping; behavior test in a disposable project; cross-platform adapter check; owner and version pin. Reject if it requests secrets, unrestricted shell/network, hidden side effects, mutable remote instructions without pinning, or conflicts with owner policy. Re-review updates and remove skills that are stale or unused.
+
+Do not treat installs/download counts, stars or an author's reputation as evidence of secure behavior. Public registries are a supply-chain channel; use them as discovery only, then verify from the canonical source.

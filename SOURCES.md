@@ -22,3 +22,27 @@ Research snapshot: 2026-12-21. Prefer primary/project documentation; tools and s
 
 ## Interpretation
 This survey is a curated, non-exhaustive landscape, not a claim to enumerate every method/framework called “DD.” “ArDD” is overloaded (artifact-driven and architecture-driven usage both exist); ask/record intended meaning rather than silently choosing. Methods are selected based on risk, requirements and fit, not imposed wholesale.
+
+## Agentic-only threat, protocol, and skills security (reviewed 2026-12-21)
+- OWASP Top 10 for Agentic Applications 2026: https://genai.owasp.org/top-10-for-agentic-applications-2026/ (agentic-product risk taxonomy ASI01–ASI10; use with threat modeling, not as certification).
+- OWASP Agentic Skills Top 10: https://owasp.org/www-project-agentic-skills-top-10/ and https://github.com/OWASP/www-project-agentic-skills-top-10 (emerging skill-supply-chain checklist AST01–AST10; verify maturity/version before using).
+- OWASP Secure Agent Playbook: https://github.com/OWASP/secure-agent-playbook (recipes/skills; inspect scope, revision and source before adoption).
+- CSA MAESTRO: https://cloudsecurityalliance.org/blog/2025/02/06/agentic-ai-threat-modeling-framework-maestro (agentic threat modeling; use where multi-agent/layered architecture warrants).
+- MITRE ATLAS: https://atlas.mitre.org/ (living AI adversary tactics/techniques and case studies).
+- Joint CISA/ASD/NSA/CCCS/NCSC guidance, Careful Adoption of Agentic AI Services: https://content.govdelivery.com/accounts/USDHSCISA/bulletins/41544ff and https://www.cyber.gov.au/publication/careful-adoption-of-agentic-ai-services (risk management, least privilege, threat modeling and oversight).
+- NIST AI Agent Standards Initiative: https://www.nist.gov/caisi/ai-agent-standards-initiative (active standards/research effort; not a finished control standard).
+- MCP current Security Best Practices: https://modelcontextprotocol.org/docs/2026-07-28/tutorials/security/security_best_practices and Authorization Security Considerations: https://modelcontextprotocol.org/specification/2026-07-28/basic/authorization/security-considerations.
+- OpenSSF Secure AI/ML-Driven Software Development Guide: https://best.openssf.org/Secure-AI_ML-Driven-Software-Development.
+- Agent Skills open specification: https://agentskills.io/.
+
+## Skill catalogs for evaluation, not automatic installation
+- Anthropic official skills: https://github.com/anthropics/skills.
+- OpenAI Codex skills catalog: https://github.com/openai/skills.
+- Vercel official agent skills: https://github.com/vercel-labs/agent-skills.
+- Red Hat Product Security skills: https://github.com/RedHatProductSecurity/prodsec-skills.
+- Semgrep skills (explicitly beta in its README): https://github.com/semgrep/skills.
+- OWASP Secure Agent Playbook above.
+- Gentleman Programming curated/community skills: https://github.com/Gentleman-Programming/Gentleman-Skills.
+- Superpowers workflow skills: https://github.com/obra/Superpowers.
+
+Catalog quality varies by skill and release; these links are a candidate pool, not an endorsement or install list.
