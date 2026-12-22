@@ -1,24 +1,52 @@
 # Agentic Engineering Standard
 
-A portable, low-friction engineering workflow for human + AI-agent software work. This repository is the public, tool-neutral source of truth for the MethodWhite project workflow.
+A portable, low-friction workflow for human + AI-agent software work. This repository is the public, tool-neutral source of truth for MethodWhite's engineering workflow.
+
+## Start here
+
+Every agent must load the global rules at the start of each task, choose the smallest applicable skill profile, and verify that it actually loaded the required instructions. For substantial work, use an RCTF brief: **Role, Context, Task, Format**. See the [full workflow](docs/workflow.md) and [cross-agent bootstrap rules](docs/adapters.md).
 
 ## Non-negotiables
 
-- SDD (specification-driven development) for non-trivial changes; right-size artifacts rather than create ceremony.
-- RCTF (Role, Context, Task, Format) for agent task briefs and delegation.
-- TDD where behavior can be tested: red → green → refactor. BDD/ATDD examples define user-visible acceptance where useful.
-- DDD when domain complexity justifies explicit domain language, boundaries, and invariants; it is not a mandatory folder structure.
-- Security and privacy are lifecycle gates, not a final scan. Include negative/authorization tests and risk-based AppSec review.
-- Agentic engineering: bounded tasks, least privilege, traceable evidence, independent review when risk warrants it, human approval for irreversible/high-impact operations.
-- Portable, neutral Git branches: `feature/<slug>`, `fix/<slug>`, `secure/<slug>`, `docs/<slug>`, `chore/<slug>`, `release/<version>`. Never prefix with tool/agent names (`codex/`, `opencode/`, etc.).
-- ODD is explicitly excluded. GitNexus is explicitly excluded.
+- **Specify non-trivial changes** with SDD: intent, acceptance evidence, boundaries, risks and rollback—proportionate to the task.
+- **Test behavior where feasible** with TDD (red → green → refactor); use BDD/ATDD examples for user-visible and cross-role behavior.
+- **Apply security and privacy throughout**, including negative authorization tests and risk-based review—not only at the end.
+- **Bound agent authority**: least privilege, explicit scope, traceable evidence and human gates for high-impact or irreversible actions.
+- **Use neutral Git branches** such as `feature/<slug>`, `fix/<slug>`, `secure/<slug>`, `docs/<slug>`, `chore/<slug>` and `release/<version>`. Never prefix branches with a tool or agent name (`codex/`, `opencode/`, etc.).
+- **Exclude ODD** (Organic-Driven Development) by owner preference because it has harmed rather than improved this workflow, and **exclude GitNexus**.
+- **Do not declare an iteration complete without validation** of the changed path: load, exercise, observe and verify it; report exact evidence and gaps.
 
-## Workflow
+## Minimum workflow
 
-See [the standard workflow](docs/workflow.md), [method landscape](docs/method-landscape.md), [security gates](docs/security.md), [MCP lifecycle and operations](docs/mcp-governance.md), [branch policy](docs/git-branches.md), [agent/MCP and skill policy](docs/agents-and-tools.md), [cross-agent adapters](docs/adapters.md), [anti-patterns](docs/not-our-workflow.md), and the [skill catalog](docs/skills-catalog.md) and [readiness check](skills/registry.json). Security explicitly distinguishes coding-agent supply chain (skills/MCP) from agentic products and references current OWASP Agentic 2026, CSA MAESTRO, MITRE ATLAS, NIST/CAISI, MCP security guidance and allied-agency guidance.
+1. Load the global policy and relevant project instructions; preserve project/client boundaries.
+2. Classify risk and define acceptance criteria; create a proportionate plan/RCTF for non-trivial work.
+3. Select the methods and reviewed skills/tools that actually fit; avoid installing everything.
+4. Implement in a neutral branch with tests and least privilege; delegate only bounded independent work.
+5. Verify the real changed workflow, review security/failure paths, and retain rollback evidence where relevant.
+6. Report commands, results, limitations and localized **Key Learnings / Aprendizajes clave** when durable lessons exist.
 
-This is a living standard, not an assertion that every named framework is universally required. Projects adopt only the smallest method/tool set that provides evidence for their risks and requirements.
+A passing CI run, skill coverage check, installed MCP, or agent assertion alone is not proof that the end-to-end workflow works.
 
-## Status
+## Method selection
 
-Initial researched draft, 2026-12-21. It needs project-by-project rollout; publishing this repository does not modify any other project automatically.
+SDD and evidence-based verification are the backbone for non-trivial agent work. TDD is the implementation loop where behavior can be tested. RCTF structures substantial task briefs. Other methods are complementary and chosen by need—not a mandatory stack or universal taxonomy. The catalog covers ADD, EDD, PDD, CDD, SkDD, HDD, MDD, GDD, VDD, BgDD, DDD, ATDD and BDD. Their working definitions and cautions (including overloaded acronyms) live in the [method landscape](docs/method-landscape.md); spell out ambiguous terms on first use in each project.
+
+Examples: DDD when domain language/invariants are complex; ADD when quality attributes drive architecture; BDD/ATDD for stakeholder workflows; hypothesis/evidence-driven approaches where uncertainty or measurable claims matter. Do not count aliases as separate methods or require every `*-driven` practice on every task.
+
+## Security, skills and MCPs
+
+Security applies to both the AI-assisted engineering environment (agents, skills, MCPs, instructions, permissions and CI) and any shipped agentic product; do not conflate them. Review skills and MCP servers as separate supply-chain/capability risks. MCP use requires a task need, least privilege, source/config review, runtime validation, negative tests, monitoring and rollback. See [security gates](docs/security.md), [MCP lifecycle governance](docs/mcp-governance.md), [agent/skill governance](docs/agents-and-tools.md), and the [task-aware skill registry](skills/registry.json).
+
+## Reference map
+
+- [Standard workflow and completion gates](docs/workflow.md)
+- [Development-method landscape](docs/method-landscape.md)
+- [Security and failure-review gates](docs/security.md)
+- [MCP lifecycle and operational record](docs/mcp-governance.md) · [record template](templates/mcp-server-record.md)
+- [Agent, skill and tool governance](docs/agents-and-tools.md) · [skill catalog](docs/skills-catalog.md)
+- [Cross-agent adapters and task-start bootstrap](docs/adapters.md)
+- [Branch policy](docs/git-branches.md) · [excluded practices](docs/not-our-workflow.md)
+- [RCTF task template](templates/RCTF-task.md) · [skill readiness registry](skills/registry.json)
+- [Research sources](SOURCES.md)
+
+This is a living workflow standard, not a claim of certification or universal adoption. Projects adopt it proportionately. Publishing the standard does not automatically install tools or modify other projects; each runtime and project must load and validate its adapter.
