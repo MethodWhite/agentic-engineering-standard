@@ -5,3 +5,5 @@ This repository is the tool-neutral engineering standard. At the start of every 
 Mandatory owner constraints: ODD excluded; GitNexus excluded; never put agent/tool names in branch prefixes; never store production credentials here. Security review is a lifecycle gate. Preserve project and client boundaries. Report only checks actually run.
 
 The same core applies across agents. Use a thin native adapter (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, OpenCode instructions/config, etc.) only to point at these rules and describe tool-specific mechanics. Do not fork policy text into inconsistent copies.
+
+For live server deployment, filesystem layout, Compose/systemd path changes, artifact cleanup, or ownership/permission changes, load the `deployment-operations` profile in `skills/registry.json` and follow `deployment-layout-hygiene`. Inventory active references and preserve state/secrets/rollback before changing paths.

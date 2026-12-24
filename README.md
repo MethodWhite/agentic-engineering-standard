@@ -13,6 +13,7 @@ Every agent must load the global rules at the start of each task, choose the sma
 - **Apply security and privacy throughout**, including negative authorization tests and risk-based review—not only at the end.
 - **Bound agent authority**: least privilege, explicit scope, traceable evidence and human gates for high-impact or irreversible actions.
 - **Use neutral Git branches** such as `feature/<slug>`, `fix/<slug>`, `secure/<slug>`, `docs/<slug>`, `chore/<slug>` and `release/<version>`. Never prefix branches with a tool or agent name (`codex/`, `opencode/`, etc.).
+- **Organize deployment files deliberately**: use the `deployment-operations` profile for live server path/layout/cleanup work; inventory service references and keep source, secrets, durable state, backups, and runtime artifacts separate.
 - **Exclude ODD** (Organic-Driven Development) by owner preference because it has harmed rather than improved this workflow, and **exclude GitNexus**.
 - **Do not declare an iteration complete without validation** of the changed path: load, exercise, observe and verify it; report exact evidence and gaps.
 
