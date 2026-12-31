@@ -1,6 +1,6 @@
 # Research sources
 
-Research snapshot: 2026-12-21. Prefer primary/project documentation; tools and standards evolve, re-check before adoption.
+Research snapshot: 2026-12-31. Prefer primary/project documentation; tools and standards evolve, re-check before adoption.
 
 ## Methods and agentic frameworks
 - GitHub Spec Kit docs: https://github.github.com/spec-kit/ (structured SDD, configurable agentic processes, integrations).
@@ -11,6 +11,14 @@ Research snapshot: 2026-12-21. Prefer primary/project documentation; tools and s
 - Gentleman-Skills: https://github.com/Gentleman-Programming/Gentleman-Skills (community skill collection).
 - Artifact-Driven Development (ArDD): https://github.com/moui72/artifact-driven-dev (community Claude Code workflow; not a universal standard).
 - RCTF as Role/Context/Task/Format: https://github.com/jamielaw-bit/claude-setup/blob/main/pm-skills/rctf-prompting/SKILL.md (community skill; acronym not claimed as a formal ISO/IEEE standard).
+
+## Context engineering and agent capability routing (reviewed 2026-12-31)
+- Agent Skills open format and progressive-disclosure model: https://agentskills.io/home (metadata for discovery, full skill on activation, supporting files on demand).
+- Gentleman Programming Gentle-AI skill registry: https://github.com/Gentleman-Programming/gentle-ai/blob/main/docs/skill-registry.md (project-local exact-path index, refreshed when skill inventory changes, selected paths passed to isolated delegates; community implementation, not a required dependency).
+- Gentleman Programming skill style guide: https://github.com/Gentleman-Programming/gentle-ai/blob/main/docs/skill-style-guide.md (actionable triggers, hard rules, decision gates, execution/output contracts, local supporting references).
+- Gentleman Programming Engram guidance: https://github.com/Gentleman-Programming/gentle-ai/blob/main/docs/engram.md (optional project-scoped durable memory; validate current project identity and preserve local memory as authoritative).
+- OpenAI, Harness engineering: leveraging Codex in an agent-first world: https://openai.com/index/harness-engineering/ (repository knowledge as system of record, navigable maps, enforcing invariants, and using agent failures to identify capability gaps).
+- MSR 2026, Context Engineering for AI Agents in Open-Source Software: https://doi.org/10.1145/3793302.3793350 (preliminary study of 466 OSS projects found substantial variation and no established structure; it does not validate one universal context-file template).
 
 ## Security and lifecycle
 - OWASP Top 10 for Agentic Applications: https://genai.owasp.org/llm-top-10/ (verify current edition/version).

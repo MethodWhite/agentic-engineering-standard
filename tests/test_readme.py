@@ -6,6 +6,24 @@ README = (ROOT / "README.md").read_text()
 
 
 class ReadmeTests(unittest.TestCase):
+    def test_context_system_separates_policy_orientation_procedures_agents_memory_and_task_state(self):
+        guide_path = ROOT / "docs/context-engineering.md"
+        template_path = ROOT / "templates/CONTEXT.md"
+        self.assertTrue(guide_path.is_file())
+        self.assertTrue(template_path.is_file())
+        guide = guide_path.read_text(encoding="utf-8").lower()
+        template = template_path.read_text(encoding="utf-8").lower()
+        for term in ("progressive disclosure", "skill index", "exact skill paths", "memory is not the source of truth", "capability gap", "stale context"):
+            with self.subTest(term=term):
+                self.assertIn(term, guide)
+        for heading in ("purpose and boundaries", "system map", "source of truth", "invariants", "where to look", "freshness and unknowns"):
+            with self.subTest(heading=heading):
+                self.assertIn(heading, template)
+        profile = (ROOT / "templates/agent-profile.md").read_text(encoding="utf-8").lower()
+        for field in ("activation", "allowed paths", "forbidden actions", "required skills", "tools and permissions", "output contract", "escalation"):
+            with self.subTest(profile_field=field):
+                self.assertIn(field, profile)
+
     def test_cross_agent_adapter_catalog_covers_deepseek_and_workspace_only_hermes(self):
         adapters = (ROOT / "docs/adapters.md").read_text(encoding="utf-8")
         self.assertIn("~/.dsh/AGENTS.md", adapters)
@@ -14,6 +32,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("--workspace-target", adapters)
         self.assertIn("Do not assume this import path is global", adapters)
         self.assertIn("docs/debt-management.md", adapters)
+        self.assertIn("docs/context-engineering.md", adapters)
         self.assertIn("cannot close with hidden, ownerless, or unbounded material debt", adapters)
         self.assertIn("one accountable integrator", adapters)
 
@@ -34,12 +53,15 @@ class ReadmeTests(unittest.TestCase):
             "docs/mcp-governance.md",
             "docs/agents-and-tools.md",
             "docs/adapters.md",
+            "docs/context-engineering.md",
             "docs/not-our-workflow.md",
             "skills/registry.json",
             "templates/release-evidence.json",
             "scripts/check_release_evidence.py",
             "templates/incident-review.md",
             "templates/technical-debt.md",
+            "templates/CONTEXT.md",
+            "templates/agent-profile.md",
         ):
             with self.subTest(path=path):
                 self.assertIn(f"({path})", README)
