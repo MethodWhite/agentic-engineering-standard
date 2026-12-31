@@ -16,7 +16,7 @@ verify outcome ── incomplete/no progress ┘ re-plan in thorough mode
 complete, blocked, repeated state, or budget stop
 ```
 
-Every plan, execution, and verification call receives the same resolved scope. `auto` is resolved once before the loop. An explicit `project` or `pc` scope cannot be changed by the provider. Every action in a provider plan is checked for authority and idempotency before the first action in that plan executes. The install-preview CLI's `--scope auto` only resolves a setup target. It does not start the autonomous work loop.
+Every plan, execution, and verification call receives the same resolved scope. `auto` is resolved once before the loop. An explicit `project` or `pc` scope cannot be changed by the provider. Before the first action executes, the controller checks the entire provider plan for authority, idempotency keys, and unique action IDs and mutating-action keys. The install-preview CLI's `--scope auto` only resolves a setup target. It does not start the autonomous work loop.
 
 ## Automatic mode selection
 

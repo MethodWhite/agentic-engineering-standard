@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_ITERATIONS: usize = 64;
 const MAX_ACTIONS: usize = 500;
@@ -247,22 +247,34 @@ fn validate_action_plan(
     actions: &[Action],
     max_execution_mode: ExecutionMode,
 ) -> Result<(), String> {
+    let mut action_ids = HashSet::with_capacity(actions.len());
+    let mut idempotency_keys = HashSet::with_capacity(actions.len());
     for action in actions {
         if action.id.trim().is_empty() {
             return Err("Provider returned an action without a stable id".into());
         }
-        if action.required_mode > ExecutionMode::ReadOnly
-            && action
-                .idempotency_key
-                .as_deref()
-                .is_none_or(|key| key.trim().is_empty())
-        {
-            return Err("Provider returned a mutating action without an idempotency key".into());
+        if !action_ids.insert(action.id.as_str()) {
+            return Err("Provider plan contains duplicate action ids".into());
         }
         if action.required_mode > max_execution_mode {
             return Err(
                 "Provider plan includes an action above the authorized execution ceiling".into(),
             );
+        }
+        if action.required_mode > ExecutionMode::ReadOnly {
+            let Some(key) = action.idempotency_key.as_deref() else {
+                return Err(
+                    "Provider returned a mutating action without an idempotency key".into(),
+                );
+            };
+            if key.trim().is_empty() {
+                return Err(
+                    "Provider returned a mutating action without an idempotency key".into(),
+                );
+            }
+            if !idempotency_keys.insert(key) {
+                return Err("Provider plan contains duplicate idempotency keys".into());
+            }
         }
     }
     Ok(())
@@ -823,6 +835,54 @@ mod tests {
             plans: [Ok(vec![
                 action("inspect", ExecutionMode::ReadOnly),
                 unsafe_action,
+            ])]
+            .into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn duplicate_idempotency_keys_block_the_whole_plan_before_execution() {
+        let mut first = action("write-one", ExecutionMode::LocalReversible);
+        let mut second = action("write-two", ExecutionMode::LocalReversible);
+        first.idempotency_key = Some("same-key".into());
+        second.idempotency_key = Some("same-key".into());
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![first, second])].into(),
+            results: [
+                Ok(ActionResult::Progress {
+                    state_fingerprint: "one".into(),
+                    evidence_ref: "test:one".into(),
+                }),
+                Ok(ActionResult::Progress {
+                    state_fingerprint: "two".into(),
+                    evidence_ref: "test:two".into(),
+                }),
+            ]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn duplicate_action_ids_block_the_whole_plan_before_execution() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![
+                action("same-id", ExecutionMode::ReadOnly),
+                action("same-id", ExecutionMode::ReadOnly),
             ])]
             .into(),
             ..FakeRuntime::default()
