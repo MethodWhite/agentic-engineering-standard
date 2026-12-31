@@ -6,6 +6,8 @@
 ## Context
 - Project/repository and current branch:
 - Verified state/evidence:
+- Authoritative context sources and project-map path (if maintained):
+- Applicable skill names and exact `SKILL.md` paths to load:
 - Constraints and in-scope paths/resources:
 - Out of scope:
 - Risk tier and authorization boundary:
@@ -25,4 +27,5 @@
 - Tests/checks and evidence:
 - Review/commit/PR expectations:
 - Report: results, gaps, residual risks, next step
+- Delegation: integrator, non-overlapping write paths, dependencies, and handoff evidence (when used)
 - For production, include the completed `templates/release-evidence.json` (or equivalent manifest) and validator result.

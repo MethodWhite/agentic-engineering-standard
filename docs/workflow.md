@@ -9,6 +9,8 @@ Every non-trivial task brief states:
 - **Task**: concrete objective and acceptance criteria.
 - **Format**: artifacts, tests, report, commit/PR expectations.
 
+Load context by route rather than volume. Read applicable `AGENTS.md` instructions, consult the project map when maintained, locate the authoritative source for the affected behavior, then load only applicable skills and references. See [context engineering](context-engineering.md) for freshness and delegation rules.
+
 Clarify only material ambiguity. Do not ask the user to repeat information already available and verified.
 
 ## 1. Classify and set scope
@@ -72,6 +74,8 @@ Use proportionate fixtures and avoid production side effects or real secrets. Th
 High-risk changes receive an independent review focused on spec compliance, code quality and security. Parallel agents are optional and risk/value-based, with non-overlapping RCTF briefs and a single integrator. The integrator must verify delegated claims independently and remains accountable for the final result.
 
 For delegated work, the integrator reconciles every handoff and independently verifies material claims before closeout. Parallel output does not divide final accountability. See [technical debt management](debt-management.md) for the closeout classification and required record for any accepted debt.
+
+When an agent fails repeatedly or requires the same human correction, classify the cause and improve the relevant capability, context, test, or tool boundary. Do not add broad global instructions from a single local failure. The [context engineering guide](context-engineering.md) defines the evidence-to-harness feedback loop.
 
 ## 6. Integrate and release
 

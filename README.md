@@ -4,7 +4,7 @@ A portable, low-friction workflow for human + AI-agent software work. This repos
 
 ## Start here
 
-Every agent must load the global rules at the start of each task, choose the smallest applicable skill profile, and verify that it actually loaded the required instructions. For substantial work, use an RCTF brief: **Role, Context, Task, Format**. See the [full workflow](docs/workflow.md) and [cross-agent bootstrap rules](docs/adapters.md).
+Every agent must load the global rules at the start of each task, choose the smallest applicable skill profile, and verify that it actually loaded the required instructions. For substantial work, use an RCTF brief: **Role, Context, Task, Format**. See the [full workflow](docs/workflow.md), [cross-agent bootstrap rules](docs/adapters.md), and [context engineering guide](docs/context-engineering.md).
 
 ## Non-negotiables
 
@@ -49,6 +49,8 @@ Security applies to both the AI-assisted engineering environment (agents, skills
 - [Security and failure-review gates](docs/security.md)
 - [MCP lifecycle and operational record](docs/mcp-governance.md) · [record template](templates/mcp-server-record.md)
 - [Agent, skill and tool governance](docs/agents-and-tools.md) · [skill catalog](docs/skills-catalog.md)
+- [Context routing and freshness](docs/context-engineering.md) · [optional project context map](templates/CONTEXT.md)
+- [Reusable agent profile template](templates/agent-profile.md)
 - [Cross-agent adapters and task-start bootstrap](docs/adapters.md)
 - [Branch policy](docs/git-branches.md) · [excluded practices](docs/not-our-workflow.md)
 - [RCTF task template](templates/RCTF-task.md) · [skill readiness registry](skills/registry.json)
