@@ -15,7 +15,7 @@ This roadmap breaks SAE into reviewable phases. Each phase has an acceptance gat
 | Phase | Deliverable | Acceptance gate | Status |
 |---|---|---|---|
 | 0. Rust foundation and bounded autonomy | Catalog/scaffold baseline, provider-neutral `RuntimeProvider`, mode switching, bounded loop, authority ceiling, evidence report | Rust and Python tests pass; approval and budget stops are tested; no live provider is claimed | Implemented in source; PR #6 is open |
-| 1. Project and CI continuity | Dedicated Codex Project linked to this checkout; CircleCI project follows the repo; one CI source of truth | Codex loads repo `AGENTS.md`; CircleCI validates `.circleci/config.yml` and reports green Rust/Python checks on PR and main; no Actions workflow remains | CircleCI is configured and the first PR pipeline passed; Codex Project registration and a main-branch run remain |
+| 1. Project and CI continuity | Dedicated Codex Project linked to this checkout; CircleCI project follows the repo; one CI source of truth | Codex loads repo `AGENTS.md`; CircleCI validates `.circleci/config.yml` and reports green Rust/Python checks on PR and main; no Actions workflow remains | CircleCI passed twice on the PR branch and both contexts are required on `main`; Codex Project registration and a main-branch run remain |
 | 2. Scope adapters and install plans | Explicit project, PC, and auto setup plans with preview, ownership boundaries, rollback, and provider-neutral integration layer | Fixtures cover clean, existing-user-config, symlink, conflict, and partial-failure cases; provider selection is independent from the SAE core; output is idempotent and preserves user-owned files | Planned |
 | 3. Runtime-provider safety boundary | Provider protocol, per-call timeouts, cancellation, model/token/cost/delegation budgets, redaction, and safe retries | Contract tests prove scope preservation, no privilege increase, timeout/cancel behavior, and no retry around human approval | Planned |
 | 4. First safe runtime integration | One reviewed provider exercised against a disposable repository and fake tools | Load-to-outcome fixture passes, including prompt-injection/tool-output boundaries, forbidden actions, audit evidence, and recovery | Planned |
@@ -46,15 +46,14 @@ An integration wizard should read the configured Git remote and ask only when th
 
 ## Phase 1 activation checklist
 
-The repository configuration is only one part of activation. Complete these account-level steps in the authorized interfaces:
+- [ ] Add this exact local checkout as a separate Codex Project and confirm it resolves to the public Git remote above. This checkout's Codex integration does not expose a Project-creation operation.
+- [x] Connect `MethodWhite/agentic-engineering-standard` to CircleCI and select `.circleci/config.yml`.
+- [x] Observe two passing PR pipelines, with both `rust-quality` and `python-quality` successful.
+- [x] Protect `main` with strict required statuses `ci/circleci: python-quality` and `ci/circleci: rust-quality`. No pull-request review requirement was added in this change.
+- [x] Remove the GitHub Actions workflow from this repository. Other projects choose their CI provider independently through SAE's reviewed adapter catalog.
+- [ ] Observe a successful `main`-branch pipeline after the PR is merged.
 
-1. Add this exact local checkout as a separate Codex Project and confirm it resolves to the public Git remote above.
-2. Connect `MethodWhite/agentic-engineering-standard` to CircleCI and select the repository's `.circleci/config.yml`.
-3. Run CircleCI's config validation, then confirm both jobs pass for a pull request and a main-branch commit.
-4. After the CircleCI check name is observed, decide whether to require it in branch protection. Do not configure a required status from an assumed or unobserved job name.
-5. Keep GitHub Actions disabled for this repo. Do not create GitHub Actions here or add a second workflow as a fallback. Other projects choose their CI provider independently through SAE's reviewed adapter catalog.
-
-CircleCI has been connected to this repository and its first pipeline for PR #6 passed. The checkout toolset does not expose a Codex Project-creation operation. Therefore the separate Codex Project is still pending, and the CircleCI main-branch path remains unvalidated until a main commit runs through the same config.
+The current PR branch has passing CircleCI evidence and `main` now requires both exact CircleCI contexts before merge. The separate Codex Project and a post-merge main-branch run remain open phase gates.
 
 ## Phase closeout
 
