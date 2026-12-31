@@ -68,6 +68,8 @@ A profile selection never authorizes shell access, external APIs, production cre
 
 This is an incremental foundation. The current CLI previews scope and writes a small project or PC selection manifest. The Rust library contains the autonomous loop contract, while runtime providers are not yet connected. SAE is **not yet** a complete cross-agent installer or validated autonomous runtime.
 
+See the [phased delivery roadmap](sae-roadmap.md) for ownership, dependencies, acceptance gates, and current activation blockers.
+
 1. **Catalog expansion and validation** — the starter catalog schema and records exist. Expand by capability area, require precise sources and review state, and add tests for stale or incomplete records.
 2. **Project setup** — discover more stack signals, ask or accept explicit profile choices, merge a thin adapter without replacing existing instructions, validate the active project's setup.
 3. **PC setup** — inspect supported runtimes, show per-file diffs and backups, apply selected adapters, and verify effective loaded-instruction reports where available.

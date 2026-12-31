@@ -114,7 +114,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertTrue(catalog.is_file())
         self.assertIn("no universally approved server recommendation", guide)
         self.assertIn("catalog.tsv", guide)
-        workflow = (ROOT / ".github/workflows/standard-checks.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".circleci/config.yml").read_text(encoding="utf-8")
         for command in ("cargo test --locked", "cargo fmt", "cargo clippy --locked"):
             with self.subTest(command=command):
                 self.assertIn(command, workflow)
@@ -178,3 +178,47 @@ class DebtAndDelegationPolicyTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertIn(field, text)
         self.assertIn("canonical tracker", text)
+
+class CircleCIWorkflowTests(unittest.TestCase):
+    def test_circleci_runs_the_standard_checks_without_deploy_authority(self):
+        config_path = ROOT / ".circleci/config.yml"
+        self.assertTrue(config_path.is_file())
+        config = config_path.read_text(encoding="utf-8")
+        required = (
+            "version: 2.1",
+            "cimg/rust:1.95.0",
+            "cimg/python:3.13.11",
+            "cargo fmt --manifest-path sae/Cargo.toml -- --check",
+            "cargo test --locked --manifest-path sae/Cargo.toml",
+            "cargo clippy --locked --manifest-path sae/Cargo.toml -- -D warnings",
+            "python3 -B -m unittest discover -s tests -v",
+            "python3 -m json.tool skills/registry.json",
+        )
+        for fragment in required:
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, config)
+        self.assertNotIn("deploy:", config.lower())
+        self.assertNotIn("context:", config.lower())
+        workflow_dir = ROOT / ".github/workflows"
+        self.assertFalse(
+            workflow_dir.exists() and any(workflow_dir.glob("*.yml"))
+        )
+        self.assertFalse(
+            workflow_dir.exists() and any(workflow_dir.glob("*.yaml"))
+        )
+
+    def test_sae_roadmap_has_phase_gates_for_runtime_providers_and_release(self):
+        roadmap = ROOT / "docs/sae-roadmap.md"
+        self.assertTrue(roadmap.is_file())
+        text = roadmap.read_text(encoding="utf-8").lower()
+        for phrase in (
+            "circleci",
+            "provider protocol",
+            "safe fixture",
+            "human approval",
+            "codex loads repo",
+            "release evidence identifies source",
+            "acceptance gate",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)

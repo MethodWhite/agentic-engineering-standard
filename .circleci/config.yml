@@ -1,0 +1,37 @@
+version: 2.1
+
+jobs:
+  rust-quality:
+    docker:
+      - image: cimg/rust:1.95.0
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Check Rust formatting
+          command: cargo fmt --manifest-path sae/Cargo.toml -- --check
+      - run:
+          name: Test Rust crate
+          command: cargo test --locked --manifest-path sae/Cargo.toml
+      - run:
+          name: Lint Rust crate
+          command: cargo clippy --locked --manifest-path sae/Cargo.toml -- -D warnings
+
+  python-quality:
+    docker:
+      - image: cimg/python:3.13.11
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Validate skill registry JSON
+          command: python3 -m json.tool skills/registry.json > /dev/null
+      - run:
+          name: Test standard scripts and contracts
+          command: python3 -B -m unittest discover -s tests -v
+
+workflows:
+  validate:
+    jobs:
+      - rust-quality
+      - python-quality
