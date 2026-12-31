@@ -67,6 +67,26 @@ class ReadmeTests(unittest.TestCase):
                 self.assertIn(f"({path})", README)
                 self.assertTrue((ROOT / path).is_file())
 
+    def test_sae_auto_orchestration_switches_modes_and_has_bounded_stops(self):
+        guide = ROOT / "docs/sae-auto-orchestration.md"
+        module = ROOT / "sae/src/orchestrator.rs"
+        self.assertTrue(guide.is_file())
+        self.assertTrue(module.is_file())
+        text = guide.read_text(encoding="utf-8").lower()
+        for term in (
+            "autonomous controller",
+            "same resolved scope",
+            "thorough",
+            "authority ceiling",
+            "repeated-state limit",
+            "idempotency key",
+            "model/token/cost budget",
+            "not yet bind this controller to an llm",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, text)
+        self.assertIn("docs/sae-auto-orchestration.md", README)
+
     def test_sae_bootstrap_is_rust_scoped_and_provider_neutral(self):
         guide_path = ROOT / "docs/sae-bootstrap.md"
         crate_path = ROOT / "sae/Cargo.toml"

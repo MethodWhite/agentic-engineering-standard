@@ -54,7 +54,7 @@ The `mcp-server-entry-template` entry is intentionally not an approved MCP serve
 
 SAE has a portable policy core plus adapters for project folders, PCs, and individual agent runtimes. These layers must stay separate:
 
-- **Policy core** owns task planning, risk gates, least privilege, verification, debt closeout, and tool-neutral completion evidence.
+- **Policy core** owns task planning, risk gates, least privilege, verification, debt closeout, and tool-neutral completion evidence. The Rust [auto-orchestration controller](sae-auto-orchestration.md) performs bounded planning/execution loops behind a runtime-provider interface.
 - **Capability catalog** describes language and framework Skills, MCP servers, deployment recipes, memory backends, planning systems, and agent runtimes. Each entry needs provenance, revision, license, permissions, data flow, owner, validation state, and removal path.
 - **Project adapter** contributes architecture, project commands, boundaries, source-of-truth links, and selected capabilities without replacing the common policy.
 - **PC adapter** configures supported agent runtimes with thin pointers. It previews diffs, backs up changed files, preserves user-owned content, and checks what the runtime actually loaded.
@@ -66,13 +66,13 @@ A profile selection never authorizes shell access, external APIs, production cre
 
 ## Automation roadmap
 
-This is an incremental foundation. The current release only previews scope and writes a small project or PC selection manifest. It is **not yet** a complete cross-agent installer.
+This is an incremental foundation. The current CLI previews scope and writes a small project or PC selection manifest. The Rust library contains the autonomous loop contract, while runtime providers are not yet connected. SAE is **not yet** a complete cross-agent installer or validated autonomous runtime.
 
 1. **Catalog expansion and validation** — the starter catalog schema and records exist. Expand by capability area, require precise sources and review state, and add tests for stale or incomplete records.
 2. **Project setup** — discover more stack signals, ask or accept explicit profile choices, merge a thin adapter without replacing existing instructions, validate the active project's setup.
 3. **PC setup** — inspect supported runtimes, show per-file diffs and backups, apply selected adapters, and verify effective loaded-instruction reports where available.
 4. **Skills and MCPs** — recommend task-relevant reviewed candidates, preview exact artifacts, install only explicitly selected items, record provenance and hashes, validate load and permissions, and provide removal/rollback.
-5. **Planning, memory, and agent providers** — define portable interfaces and separate adapters for local and remote providers. Keep provider failures visible and preserve task state in the project's canonical tracker.
+5. **Planning, memory, and agent providers** — the Rust `RuntimeProvider` contract and bounded `run_auto` controller exist. Connect reviewed runtime, planning, and memory providers, then exercise real tool use while preserving task state in the project's canonical tracker.
 6. **Cross-platform release** — validate Linux, macOS, and Windows paths, permissions, safe updates, idempotency, recovery, and realistic projects before declaring broad support.
 
 Each stage needs a representative fixture and a passing validation gate before it is considered supported. Do not describe unimplemented roadmap stages as available features.
