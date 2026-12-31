@@ -52,7 +52,7 @@ Security applies to both the AI-assisted engineering environment (agents, skills
 - [Context routing and freshness](docs/context-engineering.md) · [optional project context map](templates/CONTEXT.md)
 - [Reusable agent profile template](templates/agent-profile.md)
 - [Cross-agent adapters and task-start bootstrap](docs/adapters.md)
-- [SAE Bootstrap CLI and adoption roadmap](docs/sae-bootstrap.md) · [Rust crate](sae/README.md)
+- [SAE Bootstrap CLI and adoption roadmap](docs/sae-bootstrap.md) · [Rust crate](sae/README.md) · [capability catalog](sae/catalog.tsv)
 - [Branch policy](docs/git-branches.md) · [excluded practices](docs/not-our-workflow.md)
 - [RCTF task template](templates/RCTF-task.md) · [skill readiness registry](skills/registry.json)
 - [Production release evidence template](templates/release-evidence.json) · [release evidence validator](scripts/check_release_evidence.py)
