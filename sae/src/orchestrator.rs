@@ -243,6 +243,31 @@ fn repeated(fingerprint: &str, states: &mut HashMap<String, usize>, limit: usize
     *count >= limit
 }
 
+fn validate_action_plan(
+    actions: &[Action],
+    max_execution_mode: ExecutionMode,
+) -> Result<(), String> {
+    for action in actions {
+        if action.id.trim().is_empty() {
+            return Err("Provider returned an action without a stable id".into());
+        }
+        if action.required_mode > ExecutionMode::ReadOnly
+            && action
+                .idempotency_key
+                .as_deref()
+                .is_none_or(|key| key.trim().is_empty())
+        {
+            return Err("Provider returned a mutating action without an idempotency key".into());
+        }
+        if action.required_mode > max_execution_mode {
+            return Err(
+                "Provider plan includes an action above the authorized execution ceiling".into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn run_auto<P: RuntimeProvider>(
     provider: &mut P,
     task: &str,
@@ -306,32 +331,12 @@ pub fn run_auto<P: RuntimeProvider>(
             report.status = RunStatus::ActionLimit;
             return Ok(report);
         }
+        if let Err(reason) = validate_action_plan(&actions, config.max_execution_mode) {
+            report.status = RunStatus::Blocked(reason);
+            return Ok(report);
+        }
         let mut replan = false;
         for action in actions {
-            if action.id.trim().is_empty() {
-                report.status =
-                    RunStatus::Blocked("Provider returned an action without a stable id".into());
-                return Ok(report);
-            }
-            if action.required_mode > ExecutionMode::ReadOnly
-                && action
-                    .idempotency_key
-                    .as_deref()
-                    .is_none_or(|key| key.trim().is_empty())
-            {
-                report.status = RunStatus::Blocked(format!(
-                    "Mutating action '{}' lacks a stable idempotency key",
-                    action.id
-                ));
-                return Ok(report);
-            }
-            if action.required_mode > config.max_execution_mode {
-                report.status = RunStatus::Blocked(format!(
-                    "Action '{}' requires {:?}, above the authorized {:?} ceiling",
-                    action.id, action.required_mode, config.max_execution_mode
-                ));
-                return Ok(report);
-            }
             if report.actions_executed >= config.max_actions {
                 report.status = RunStatus::ActionLimit;
                 return Ok(report);
@@ -790,6 +795,44 @@ mod tests {
         assert_eq!(report.status, RunStatus::ActionLimit);
         assert_eq!(report.actions_executed, 1);
         assert_eq!(runtime.execution_modes, vec![ExecutionMode::ReadOnly]);
+    }
+
+    #[test]
+    fn later_action_above_authority_ceiling_blocks_the_whole_plan_before_execution() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![
+                action("inspect", ExecutionMode::ReadOnly),
+                action("publish", ExecutionMode::Production),
+            ])]
+            .into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn later_mutating_action_without_idempotency_key_blocks_the_whole_plan() {
+        let mut unsafe_action = action("edit", ExecutionMode::LocalReversible);
+        unsafe_action.idempotency_key = None;
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![
+                action("inspect", ExecutionMode::ReadOnly),
+                unsafe_action,
+            ])]
+            .into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
     }
 
     #[test]
