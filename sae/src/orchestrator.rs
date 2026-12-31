@@ -1,0 +1,857 @@
+use std::collections::HashMap;
+
+const MAX_ITERATIONS: usize = 64;
+const MAX_ACTIONS: usize = 500;
+const MAX_REPEATED_STATES: usize = 5;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TargetScope {
+    Auto,
+    Project,
+    Pc,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub enum RiskTier {
+    Tiny,
+    #[default]
+    Normal,
+    High,
+    Production,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RiskAssessment {
+    pub tier: RiskTier,
+    pub evidence_ref: String,
+    pub uncertain: bool,
+}
+
+impl RiskTier {
+    fn initial_plan_mode(self) -> PlanMode {
+        match self {
+            Self::Tiny => PlanMode::Fast,
+            Self::Normal => PlanMode::Iterative,
+            Self::High | Self::Production => PlanMode::Thorough,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlanMode {
+    Fast,
+    Iterative,
+    Thorough,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum ExecutionMode {
+    ReadOnly,
+    LocalReversible,
+    SharedState,
+    Production,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Action {
+    pub id: String,
+    pub description: String,
+    pub required_mode: ExecutionMode,
+    pub idempotency_key: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExecutionAuthority {
+    pub ceiling: ExecutionMode,
+    pub authorization_ref: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ActionResult {
+    Progress {
+        state_fingerprint: String,
+        evidence_ref: String,
+    },
+    NoProgress {
+        state_fingerprint: String,
+        reason: String,
+    },
+    RequestReplan {
+        reason: String,
+    },
+    NeedsApproval {
+        reason: String,
+    },
+    Complete {
+        state_fingerprint: String,
+        evidence_ref: String,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Verification {
+    Satisfied,
+    Incomplete {
+        state_fingerprint: String,
+        reason: String,
+    },
+    Blocked {
+        reason: String,
+    },
+}
+
+pub trait RuntimeProvider {
+    fn resolve_scope(&mut self, requested: TargetScope) -> Result<TargetScope, String> {
+        match requested {
+            TargetScope::Auto => Err("Automatic scope requires a runtime resolver".into()),
+            explicit => Ok(explicit),
+        }
+    }
+    fn assess_risk(&mut self, task: &str, scope: TargetScope) -> Result<RiskAssessment, String>;
+    fn plan(
+        &mut self,
+        task: &str,
+        scope: TargetScope,
+        mode: PlanMode,
+        iteration: usize,
+    ) -> Result<Vec<Action>, String>;
+    fn execute(
+        &mut self,
+        action: &Action,
+        scope: TargetScope,
+        mode: ExecutionMode,
+        authority: &ExecutionAuthority,
+    ) -> Result<ActionResult, String>;
+    fn verify(&mut self, task: &str, scope: TargetScope, evidence_refs: &[String]) -> Verification;
+}
+
+#[derive(Clone, Debug)]
+pub struct RunConfig {
+    pub target_scope: TargetScope,
+    pub max_execution_mode: ExecutionMode,
+    pub authorization_ref: Option<String>,
+    pub max_iterations: usize,
+    pub max_actions: usize,
+    pub repeated_state_limit: usize,
+}
+
+impl Default for RunConfig {
+    fn default() -> Self {
+        Self {
+            target_scope: TargetScope::Project,
+            max_execution_mode: ExecutionMode::LocalReversible,
+            authorization_ref: None,
+            max_iterations: 8,
+            max_actions: 40,
+            repeated_state_limit: 2,
+        }
+    }
+}
+
+impl RunConfig {
+    pub fn new(
+        target_scope: TargetScope,
+        max_execution_mode: ExecutionMode,
+        authorization_ref: Option<String>,
+    ) -> Result<Self, String> {
+        if max_execution_mode >= ExecutionMode::SharedState
+            && authorization_ref
+                .as_deref()
+                .is_none_or(|reference| reference.trim().is_empty())
+        {
+            return Err(
+                "Shared-state and production execution require an explicit authorization reference"
+                    .into(),
+            );
+        }
+        Ok(Self {
+            target_scope,
+            max_execution_mode,
+            authorization_ref,
+            ..Self::default()
+        })
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.max_iterations == 0 || self.max_actions == 0 || self.repeated_state_limit == 0 {
+            return Err(
+                "Iteration, action, and repeated-state limits must be greater than zero".into(),
+            );
+        }
+        if self.max_iterations > MAX_ITERATIONS
+            || self.max_actions > MAX_ACTIONS
+            || self.repeated_state_limit > MAX_REPEATED_STATES
+        {
+            return Err(format!(
+                "Configured limits exceed engine ceilings of {MAX_ITERATIONS} iterations, {MAX_ACTIONS} actions, and {MAX_REPEATED_STATES} repeated states"
+            ));
+        }
+        if self.max_execution_mode >= ExecutionMode::SharedState
+            && self
+                .authorization_ref
+                .as_deref()
+                .is_none_or(|reference| reference.trim().is_empty())
+        {
+            return Err(
+                "Shared-state and production execution require an explicit authorization reference"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RunStatus {
+    Complete,
+    Blocked(String),
+    IterationLimit,
+    ActionLimit,
+    RepeatedState,
+}
+
+#[derive(Clone, Debug)]
+pub struct RunReport {
+    pub resolved_scope: TargetScope,
+    pub risk_assessment: RiskAssessment,
+    pub status: RunStatus,
+    pub iterations: usize,
+    pub actions_executed: usize,
+    pub plan_modes: Vec<PlanMode>,
+    pub execution_modes: Vec<ExecutionMode>,
+    pub evidence_refs: Vec<String>,
+}
+
+impl RunReport {
+    fn new(resolved_scope: TargetScope, risk_assessment: RiskAssessment) -> Self {
+        Self {
+            resolved_scope,
+            risk_assessment,
+            status: RunStatus::IterationLimit,
+            iterations: 0,
+            actions_executed: 0,
+            plan_modes: Vec::new(),
+            execution_modes: Vec::new(),
+            evidence_refs: Vec::new(),
+        }
+    }
+}
+
+fn repeated(fingerprint: &str, states: &mut HashMap<String, usize>, limit: usize) -> bool {
+    let count = states.entry(fingerprint.to_string()).or_default();
+    *count += 1;
+    *count >= limit
+}
+
+pub fn run_auto<P: RuntimeProvider>(
+    provider: &mut P,
+    task: &str,
+    config: RunConfig,
+) -> Result<RunReport, String> {
+    config.validate()?;
+    let resolved_scope = provider.resolve_scope(config.target_scope)?;
+    if resolved_scope == TargetScope::Auto {
+        return Err("Runtime resolver must choose project or pc for auto scope".into());
+    }
+    if config.target_scope != TargetScope::Auto && resolved_scope != config.target_scope {
+        return Err("Runtime resolver cannot change an explicitly selected scope".into());
+    }
+    let mut risk_assessment = provider.assess_risk(task, resolved_scope)?;
+    if risk_assessment.uncertain && risk_assessment.tier < RiskTier::High {
+        risk_assessment.tier = RiskTier::High;
+    }
+    let authority = ExecutionAuthority {
+        ceiling: config.max_execution_mode,
+        authorization_ref: config.authorization_ref.clone(),
+    };
+    let mut report = RunReport::new(resolved_scope, risk_assessment.clone());
+    if !risk_assessment.evidence_ref.trim().is_empty() {
+        report.evidence_refs.push(risk_assessment.evidence_ref);
+    }
+    let mut plan_mode = risk_assessment.tier.initial_plan_mode();
+    let mut repeated_states = HashMap::new();
+
+    for iteration in 1..=config.max_iterations {
+        report.iterations = iteration;
+        report.plan_modes.push(plan_mode);
+        let actions = match provider.plan(task, resolved_scope, plan_mode, iteration) {
+            Ok(actions) => actions,
+            Err(reason) => {
+                if repeated(
+                    &format!("plan-error:{reason}"),
+                    &mut repeated_states,
+                    config.repeated_state_limit,
+                ) {
+                    report.status =
+                        RunStatus::Blocked(format!("Planning failed repeatedly: {reason}"));
+                    return Ok(report);
+                }
+                plan_mode = PlanMode::Thorough;
+                continue;
+            }
+        };
+        if actions.is_empty() {
+            if repeated(
+                "empty-plan",
+                &mut repeated_states,
+                config.repeated_state_limit,
+            ) {
+                report.status = RunStatus::RepeatedState;
+                return Ok(report);
+            }
+            plan_mode = PlanMode::Thorough;
+            continue;
+        }
+
+        let mut replan = false;
+        for action in actions {
+            if action.id.trim().is_empty() {
+                report.status =
+                    RunStatus::Blocked("Provider returned an action without a stable id".into());
+                return Ok(report);
+            }
+            if action.required_mode > ExecutionMode::ReadOnly
+                && action
+                    .idempotency_key
+                    .as_deref()
+                    .is_none_or(|key| key.trim().is_empty())
+            {
+                report.status = RunStatus::Blocked(format!(
+                    "Mutating action '{}' lacks a stable idempotency key",
+                    action.id
+                ));
+                return Ok(report);
+            }
+            if action.required_mode > config.max_execution_mode {
+                report.status = RunStatus::Blocked(format!(
+                    "Action '{}' requires {:?}, above the authorized {:?} ceiling",
+                    action.id, action.required_mode, config.max_execution_mode
+                ));
+                return Ok(report);
+            }
+            if report.actions_executed >= config.max_actions {
+                report.status = RunStatus::ActionLimit;
+                return Ok(report);
+            }
+
+            report.execution_modes.push(action.required_mode);
+            report.actions_executed += 1;
+            match provider.execute(&action, resolved_scope, action.required_mode, &authority) {
+                Ok(ActionResult::Progress { evidence_ref, .. }) => {
+                    if !evidence_ref.trim().is_empty() {
+                        report.evidence_refs.push(evidence_ref);
+                    }
+                }
+                Ok(ActionResult::NoProgress {
+                    state_fingerprint, ..
+                }) => {
+                    if repeated(
+                        &state_fingerprint,
+                        &mut repeated_states,
+                        config.repeated_state_limit,
+                    ) {
+                        report.status = RunStatus::RepeatedState;
+                        return Ok(report);
+                    }
+                    plan_mode = PlanMode::Thorough;
+                    replan = true;
+                    break;
+                }
+                Ok(ActionResult::RequestReplan { reason }) => {
+                    if repeated(
+                        &format!("replan:{reason}"),
+                        &mut repeated_states,
+                        config.repeated_state_limit,
+                    ) {
+                        report.status = RunStatus::RepeatedState;
+                        return Ok(report);
+                    }
+                    plan_mode = PlanMode::Thorough;
+                    replan = true;
+                    break;
+                }
+                Ok(ActionResult::NeedsApproval { reason }) => {
+                    report.status =
+                        RunStatus::Blocked(format!("Human approval required: {reason}"));
+                    return Ok(report);
+                }
+                Ok(ActionResult::Complete {
+                    state_fingerprint: _,
+                    evidence_ref,
+                }) => {
+                    if !evidence_ref.trim().is_empty() {
+                        report.evidence_refs.push(evidence_ref);
+                    }
+                    break;
+                }
+                Err(reason) => {
+                    report.status =
+                        RunStatus::Blocked(format!("Execution provider failed: {reason}"));
+                    return Ok(report);
+                }
+            }
+        }
+        if replan {
+            continue;
+        }
+
+        match provider.verify(task, resolved_scope, &report.evidence_refs) {
+            Verification::Satisfied => {
+                report.status = RunStatus::Complete;
+                return Ok(report);
+            }
+            Verification::Incomplete {
+                state_fingerprint, ..
+            } => {
+                if repeated(
+                    &state_fingerprint,
+                    &mut repeated_states,
+                    config.repeated_state_limit,
+                ) {
+                    report.status = RunStatus::RepeatedState;
+                    return Ok(report);
+                }
+                plan_mode = PlanMode::Thorough;
+            }
+            Verification::Blocked { reason } => {
+                report.status = RunStatus::Blocked(format!("Verification blocked: {reason}"));
+                return Ok(report);
+            }
+        }
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    #[derive(Default)]
+    struct FakeRuntime {
+        resolved_scope: Option<TargetScope>,
+        assessed_risk: RiskTier,
+        risk_uncertain: bool,
+        scopes_seen: Vec<TargetScope>,
+        plans: VecDeque<Result<Vec<Action>, String>>,
+        results: VecDeque<Result<ActionResult, String>>,
+        verifications: VecDeque<Verification>,
+        plan_modes: Vec<PlanMode>,
+        execution_modes: Vec<ExecutionMode>,
+        authority_refs: Vec<Option<String>>,
+    }
+
+    impl RuntimeProvider for FakeRuntime {
+        fn resolve_scope(&mut self, requested: TargetScope) -> Result<TargetScope, String> {
+            self.resolved_scope
+                .or_else(|| (requested != TargetScope::Auto).then_some(requested))
+                .ok_or("fixture needs an automatic scope".into())
+        }
+
+        fn assess_risk(
+            &mut self,
+            _task: &str,
+            _scope: TargetScope,
+        ) -> Result<RiskAssessment, String> {
+            Ok(RiskAssessment {
+                tier: self.assessed_risk,
+                evidence_ref: "test:risk".into(),
+                uncertain: self.risk_uncertain,
+            })
+        }
+
+        fn plan(
+            &mut self,
+            _task: &str,
+            scope: TargetScope,
+            mode: PlanMode,
+            _iteration: usize,
+        ) -> Result<Vec<Action>, String> {
+            self.scopes_seen.push(scope);
+            self.plan_modes.push(mode);
+            self.plans.pop_front().unwrap_or_else(|| Ok(vec![]))
+        }
+
+        fn execute(
+            &mut self,
+            _action: &Action,
+            scope: TargetScope,
+            mode: ExecutionMode,
+            authority: &ExecutionAuthority,
+        ) -> Result<ActionResult, String> {
+            self.scopes_seen.push(scope);
+            self.execution_modes.push(mode);
+            self.authority_refs
+                .push(authority.authorization_ref.clone());
+            self.results.pop_front().unwrap_or_else(|| {
+                Ok(ActionResult::NoProgress {
+                    state_fingerprint: "empty".into(),
+                    reason: "fixture has no result".into(),
+                })
+            })
+        }
+
+        fn verify(
+            &mut self,
+            _task: &str,
+            scope: TargetScope,
+            _evidence_refs: &[String],
+        ) -> Verification {
+            self.scopes_seen.push(scope);
+            self.verifications
+                .pop_front()
+                .unwrap_or(Verification::Incomplete {
+                    state_fingerprint: "unverified".into(),
+                    reason: "fixture has no verification".into(),
+                })
+        }
+    }
+
+    fn action(id: &str, mode: ExecutionMode) -> Action {
+        Action {
+            id: id.into(),
+            description: format!("fixture action {id}"),
+            required_mode: mode,
+            idempotency_key: (mode > ExecutionMode::ReadOnly).then(|| format!("key:{id}")),
+        }
+    }
+
+    #[test]
+    fn auto_scope_resolves_once_and_routes_every_phase_through_that_scope() {
+        let mut runtime = FakeRuntime {
+            resolved_scope: Some(TargetScope::Pc),
+            plans: [Ok(vec![action("inspect", ExecutionMode::ReadOnly)])].into(),
+            results: [Ok(ActionResult::Complete {
+                state_fingerprint: "done".into(),
+                evidence_ref: "test:complete".into(),
+            })]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            target_scope: TargetScope::Auto,
+            ..RunConfig::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap();
+        assert_eq!(report.resolved_scope, TargetScope::Pc);
+        assert_eq!(
+            runtime.scopes_seen,
+            vec![TargetScope::Pc, TargetScope::Pc, TargetScope::Pc]
+        );
+    }
+
+    #[test]
+    fn selects_thorough_plan_mode_for_high_risk_work_without_raising_execution_authority() {
+        let mut runtime = FakeRuntime {
+            assessed_risk: RiskTier::High,
+            plans: [Ok(vec![action("inspect", ExecutionMode::ReadOnly)])].into(),
+            results: [Ok(ActionResult::Complete {
+                state_fingerprint: "done".into(),
+                evidence_ref: "test:done".into(),
+            })]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+        let report =
+            run_auto(&mut runtime, "fixture high-risk task", RunConfig::default()).unwrap();
+        assert_eq!(report.risk_assessment.tier, RiskTier::High);
+        assert_eq!(report.plan_modes, vec![PlanMode::Thorough]);
+        assert_eq!(runtime.execution_modes, vec![ExecutionMode::ReadOnly]);
+    }
+
+    #[test]
+    fn auto_switches_plan_mode_after_failed_verification_and_loops_until_verified() {
+        let mut runtime = FakeRuntime {
+            plans: [
+                Ok(vec![action("first", ExecutionMode::LocalReversible)]),
+                Ok(vec![action("second", ExecutionMode::ReadOnly)]),
+            ]
+            .into(),
+            results: [
+                Ok(ActionResult::Progress {
+                    state_fingerprint: "state-1".into(),
+                    evidence_ref: "test:first".into(),
+                }),
+                Ok(ActionResult::Complete {
+                    state_fingerprint: "state-2".into(),
+                    evidence_ref: "test:second".into(),
+                }),
+            ]
+            .into(),
+            verifications: [
+                Verification::Incomplete {
+                    state_fingerprint: "state-1".into(),
+                    reason: "test fixture requires one more condition".into(),
+                },
+                Verification::Satisfied,
+            ]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+        assert_eq!(report.status, RunStatus::Complete);
+        assert_eq!(
+            runtime.plan_modes,
+            vec![PlanMode::Iterative, PlanMode::Thorough]
+        );
+        assert_eq!(
+            runtime.execution_modes,
+            vec![ExecutionMode::LocalReversible, ExecutionMode::ReadOnly]
+        );
+        assert_eq!(report.iterations, 2);
+    }
+
+    #[test]
+    fn auto_switches_execution_mode_only_within_the_declared_authority_ceiling() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![
+                action("inspect", ExecutionMode::ReadOnly),
+                action("edit", ExecutionMode::LocalReversible),
+            ])]
+            .into(),
+            results: [
+                Ok(ActionResult::Progress {
+                    state_fingerprint: "inspected".into(),
+                    evidence_ref: "test:inspect".into(),
+                }),
+                Ok(ActionResult::Complete {
+                    state_fingerprint: "edited".into(),
+                    evidence_ref: "test:edit".into(),
+                }),
+            ]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            max_execution_mode: ExecutionMode::LocalReversible,
+            ..RunConfig::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap();
+        assert_eq!(report.status, RunStatus::Complete);
+        assert_eq!(
+            runtime.execution_modes,
+            vec![ExecutionMode::ReadOnly, ExecutionMode::LocalReversible]
+        );
+    }
+
+    #[test]
+    fn uncertain_risk_assessment_escalates_planning_rigor() {
+        let mut runtime = FakeRuntime {
+            assessed_risk: RiskTier::Normal,
+            risk_uncertain: true,
+            plans: [Ok(vec![action("inspect", ExecutionMode::ReadOnly)])].into(),
+            results: [Ok(ActionResult::Complete {
+                state_fingerprint: "done".into(),
+                evidence_ref: "test:done".into(),
+            })]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+        let report =
+            run_auto(&mut runtime, "fixture ambiguous task", RunConfig::default()).unwrap();
+        assert!(report.risk_assessment.uncertain);
+        assert_eq!(report.risk_assessment.tier, RiskTier::High);
+        assert_eq!(runtime.plan_modes, vec![PlanMode::Thorough]);
+    }
+
+    #[test]
+    fn production_risk_uses_thorough_planning_but_needs_a_separate_ceiling_grant() {
+        let mut runtime = FakeRuntime {
+            assessed_risk: RiskTier::Production,
+            plans: [Ok(vec![action("release", ExecutionMode::Production)])].into(),
+            ..FakeRuntime::default()
+        };
+        let report = run_auto(
+            &mut runtime,
+            "fixture production task",
+            RunConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(report.risk_assessment.tier, RiskTier::Production);
+        assert_eq!(runtime.plan_modes, vec![PlanMode::Thorough]);
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn explicit_authorization_reference_is_forwarded_to_runtime_provider() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![action("publish", ExecutionMode::SharedState)])].into(),
+            results: [Ok(ActionResult::Complete {
+                state_fingerprint: "published".into(),
+                evidence_ref: "test:published".into(),
+            })]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig::new(
+            TargetScope::Project,
+            ExecutionMode::SharedState,
+            Some("approval:ticket-42".into()),
+        )
+        .unwrap();
+        let report = run_auto(&mut runtime, "fixture shared-state task", config).unwrap();
+        assert_eq!(report.status, RunStatus::Complete);
+        assert_eq!(
+            runtime.authority_refs,
+            vec![Some("approval:ticket-42".into())]
+        );
+    }
+
+    #[test]
+    fn human_approval_result_stops_the_iterator_without_retrying_around_the_gate() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![action("publish", ExecutionMode::LocalReversible)])].into(),
+            results: [Ok(ActionResult::NeedsApproval {
+                reason: "external release".into(),
+            })]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.iterations, 1);
+        assert_eq!(runtime.execution_modes.len(), 1);
+        assert!(runtime.verifications.is_empty());
+    }
+
+    #[test]
+    fn config_rejects_limits_above_the_engine_hard_ceiling() {
+        let config = RunConfig {
+            max_iterations: usize::MAX,
+            ..RunConfig::default()
+        };
+        assert!(run_auto(&mut FakeRuntime::default(), "fixture task", config).is_err());
+    }
+
+    #[test]
+    fn action_budget_stops_before_the_next_action_is_called() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![
+                action("one", ExecutionMode::ReadOnly),
+                action("two", ExecutionMode::ReadOnly),
+            ])]
+            .into(),
+            results: [Ok(ActionResult::Progress {
+                state_fingerprint: "s1".into(),
+                evidence_ref: "test:s1".into(),
+            })]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            max_actions: 1,
+            ..RunConfig::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap();
+        assert_eq!(report.status, RunStatus::ActionLimit);
+        assert_eq!(report.actions_executed, 1);
+        assert_eq!(runtime.execution_modes.len(), 1);
+    }
+
+    #[test]
+    fn refuses_shared_state_without_explicit_authorization_reference() {
+        assert!(RunConfig::new(TargetScope::Project, ExecutionMode::SharedState, None).is_err());
+        assert!(RunConfig::new(TargetScope::Project, ExecutionMode::Production, None).is_err());
+    }
+
+    #[test]
+    fn mutating_action_without_idempotency_key_is_blocked_before_execution() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![Action {
+                id: "edit".into(),
+                description: "mutate fixture".into(),
+                required_mode: ExecutionMode::LocalReversible,
+                idempotency_key: None,
+            }])]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn action_above_authority_ceiling_is_blocked_before_execution() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![action("publish", ExecutionMode::SharedState)])].into(),
+            ..FakeRuntime::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn stops_when_repeated_state_fingerprint_reaches_limit() {
+        let mut runtime = FakeRuntime {
+            plans: [
+                Ok(vec![action("inspect", ExecutionMode::ReadOnly)]),
+                Ok(vec![action("inspect", ExecutionMode::ReadOnly)]),
+            ]
+            .into(),
+            results: [
+                Ok(ActionResult::NoProgress {
+                    state_fingerprint: "same-state".into(),
+                    reason: "no changed evidence".into(),
+                }),
+                Ok(ActionResult::NoProgress {
+                    state_fingerprint: "same-state".into(),
+                    reason: "no changed evidence".into(),
+                }),
+            ]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+        assert_eq!(report.status, RunStatus::RepeatedState);
+        assert_eq!(report.iterations, 2);
+    }
+
+    #[test]
+    fn iteration_budget_is_a_hard_stop_for_the_autonomous_loop() {
+        let mut runtime = FakeRuntime {
+            plans: [
+                Ok(vec![action("inspect", ExecutionMode::ReadOnly)]),
+                Ok(vec![action("inspect", ExecutionMode::ReadOnly)]),
+            ]
+            .into(),
+            results: [
+                Ok(ActionResult::Progress {
+                    state_fingerprint: "state-1".into(),
+                    evidence_ref: "test:one".into(),
+                }),
+                Ok(ActionResult::Progress {
+                    state_fingerprint: "state-2".into(),
+                    evidence_ref: "test:two".into(),
+                }),
+            ]
+            .into(),
+            verifications: [
+                Verification::Incomplete {
+                    state_fingerprint: "state-1".into(),
+                    reason: "continue".into(),
+                },
+                Verification::Incomplete {
+                    state_fingerprint: "state-2".into(),
+                    reason: "continue".into(),
+                },
+            ]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            max_iterations: 2,
+            ..RunConfig::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap();
+        assert_eq!(report.status, RunStatus::IterationLimit);
+        assert_eq!(report.iterations, 2);
+    }
+}

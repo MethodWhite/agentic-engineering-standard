@@ -67,6 +67,26 @@ class ReadmeTests(unittest.TestCase):
                 self.assertIn(f"({path})", README)
                 self.assertTrue((ROOT / path).is_file())
 
+    def test_sae_auto_orchestration_switches_modes_and_has_bounded_stops(self):
+        guide = ROOT / "docs/sae-auto-orchestration.md"
+        module = ROOT / "sae/src/orchestrator.rs"
+        self.assertTrue(guide.is_file())
+        self.assertTrue(module.is_file())
+        text = guide.read_text(encoding="utf-8").lower()
+        for term in (
+            "autonomous controller",
+            "same resolved scope",
+            "thorough",
+            "authority ceiling",
+            "repeated-state limit",
+            "idempotency key",
+            "model/token/cost budget",
+            "not yet bind this controller to an llm",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, text)
+        self.assertIn("docs/sae-auto-orchestration.md", README)
+
     def test_sae_bootstrap_is_rust_scoped_and_provider_neutral(self):
         guide_path = ROOT / "docs/sae-bootstrap.md"
         crate_path = ROOT / "sae/Cargo.toml"
@@ -94,7 +114,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertTrue(catalog.is_file())
         self.assertIn("no universally approved server recommendation", guide)
         self.assertIn("catalog.tsv", guide)
-        workflow = (ROOT / ".github/workflows/standard-checks.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".circleci/config.yml").read_text(encoding="utf-8")
         for command in ("cargo test --locked", "cargo fmt", "cargo clippy --locked"):
             with self.subTest(command=command):
                 self.assertIn(command, workflow)
@@ -158,3 +178,90 @@ class DebtAndDelegationPolicyTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertIn(field, text)
         self.assertIn("canonical tracker", text)
+
+class CircleCIWorkflowTests(unittest.TestCase):
+    def test_circleci_runs_the_standard_checks_without_deploy_authority(self):
+        config_path = ROOT / ".circleci/config.yml"
+        self.assertTrue(config_path.is_file())
+        config = config_path.read_text(encoding="utf-8")
+        required = (
+            "version: 2.1",
+            "cimg/rust@sha256:3289fa7c7faafb9f8b809ce3d777c069cf53298e4ef944437b63955b70d724ef",
+            "cimg/python@sha256:eb5b322958c399edc0ebf0dac163c34c63655bd8e11d3fcef8ab802f931686e8",
+            "cargo fmt --manifest-path sae/Cargo.toml -- --check",
+            "cargo test --locked --manifest-path sae/Cargo.toml",
+            "cargo clippy --locked --manifest-path sae/Cargo.toml -- -D warnings",
+            "python3 -B -m unittest discover -s tests -v",
+            "python3 -m json.tool skills/registry.json",
+        )
+        for fragment in required:
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, config)
+        self.assertNotIn("deploy:", config.lower())
+        self.assertNotIn("context:", config.lower())
+        workflow_dir = ROOT / ".github/workflows"
+        self.assertFalse(
+            workflow_dir.exists() and any(workflow_dir.glob("*.yml"))
+        )
+        self.assertFalse(
+            workflow_dir.exists() and any(workflow_dir.glob("*.yaml"))
+        )
+
+    def test_sae_roadmap_has_phase_gates_for_runtime_providers_and_release(self):
+        roadmap = ROOT / "docs/sae-roadmap.md"
+        self.assertTrue(roadmap.is_file())
+        text = roadmap.read_text(encoding="utf-8").lower()
+        for phrase in (
+            "circleci",
+            "provider protocol",
+            "safe fixture",
+            "human approval",
+            "codex loads repo",
+            "release evidence identifies source",
+            "acceptance gate",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+
+class GuidedForgejoAlternativeTests(unittest.TestCase):
+    def test_forgejo_is_a_reviewed_choice_not_an_automatic_install(self):
+        rows = [
+            line.split("\t")
+            for line in (ROOT / "sae/catalog.tsv").read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("id\t")
+        ]
+        matches = [row for row in rows if row[0] == "forgejo"]
+        self.assertEqual(len(matches), 1)
+        row = matches[0]
+        self.assertEqual(row[1:3], ["source-hosting", "service-reference"])
+        self.assertEqual(row[4], "v18.0")
+        self.assertEqual(row[5], "GPL-3.0-or-later")
+        self.assertEqual(row[6], "candidate-review")
+        guide = (ROOT / "docs/sae-roadmap.md").read_text(encoding="utf-8").lower()
+        self.assertIn("forgejo is a self-hosted git-forge option", guide)
+        self.assertIn("must stay opt-in", guide)
+        self.assertIn("circleci remains a separate ci choice", guide)
+
+    def test_guided_integrations_are_provider_neutral_and_keep_credentials_out_of_repo(self):
+        guide = (ROOT / "docs/sae-roadmap.md").read_text(encoding="utf-8").lower()
+        for phrase in (
+            "provider-neutral integration layer",
+            "github, gitlab, forgejo, and bitbucket",
+            "circleci",
+            "credential store",
+            "no token in repository files, prompts, or logs",
+            "git hosting and continuous integration are separate choices",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, guide)
+
+    def test_sae_generates_only_the_workflow_for_the_selected_ci_provider(self):
+        guide = (ROOT / "docs/sae-roadmap.md").read_text(encoding="utf-8").lower()
+        for phrase in (
+            "ci provider is selected per project",
+            "generate only the workflow for the selected provider",
+            "circleci is selected for the standard repository only",
+            "do not create github actions here",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, guide)
