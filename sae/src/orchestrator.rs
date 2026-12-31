@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_ITERATIONS: usize = 64;
 const MAX_ACTIONS: usize = 500;
@@ -243,6 +243,43 @@ fn repeated(fingerprint: &str, states: &mut HashMap<String, usize>, limit: usize
     *count >= limit
 }
 
+fn validate_action_plan(
+    actions: &[Action],
+    max_execution_mode: ExecutionMode,
+) -> Result<(), String> {
+    let mut action_ids = HashSet::with_capacity(actions.len());
+    let mut idempotency_keys = HashSet::with_capacity(actions.len());
+    for action in actions {
+        if action.id.trim().is_empty() {
+            return Err("Provider returned an action without a stable id".into());
+        }
+        if !action_ids.insert(action.id.as_str()) {
+            return Err("Provider plan contains duplicate action ids".into());
+        }
+        if action.required_mode > max_execution_mode {
+            return Err(
+                "Provider plan includes an action above the authorized execution ceiling".into(),
+            );
+        }
+        if action.required_mode > ExecutionMode::ReadOnly {
+            let Some(key) = action.idempotency_key.as_deref() else {
+                return Err(
+                    "Provider returned a mutating action without an idempotency key".into(),
+                );
+            };
+            if key.trim().is_empty() {
+                return Err(
+                    "Provider returned a mutating action without an idempotency key".into(),
+                );
+            }
+            if !idempotency_keys.insert(key) {
+                return Err("Provider plan contains duplicate idempotency keys".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn run_auto<P: RuntimeProvider>(
     provider: &mut P,
     task: &str,
@@ -302,33 +339,16 @@ pub fn run_auto<P: RuntimeProvider>(
             plan_mode = PlanMode::Thorough;
             continue;
         }
-
+        if actions.len() > config.max_actions.saturating_sub(report.actions_executed) {
+            report.status = RunStatus::ActionLimit;
+            return Ok(report);
+        }
+        if let Err(reason) = validate_action_plan(&actions, config.max_execution_mode) {
+            report.status = RunStatus::Blocked(reason);
+            return Ok(report);
+        }
         let mut replan = false;
         for action in actions {
-            if action.id.trim().is_empty() {
-                report.status =
-                    RunStatus::Blocked("Provider returned an action without a stable id".into());
-                return Ok(report);
-            }
-            if action.required_mode > ExecutionMode::ReadOnly
-                && action
-                    .idempotency_key
-                    .as_deref()
-                    .is_none_or(|key| key.trim().is_empty())
-            {
-                report.status = RunStatus::Blocked(format!(
-                    "Mutating action '{}' lacks a stable idempotency key",
-                    action.id
-                ));
-                return Ok(report);
-            }
-            if action.required_mode > config.max_execution_mode {
-                report.status = RunStatus::Blocked(format!(
-                    "Action '{}' requires {:?}, above the authorized {:?} ceiling",
-                    action.id, action.required_mode, config.max_execution_mode
-                ));
-                return Ok(report);
-            }
             if report.actions_executed >= config.max_actions {
                 report.status = RunStatus::ActionLimit;
                 return Ok(report);
@@ -730,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn action_budget_stops_before_the_next_action_is_called() {
+    fn action_budget_rejects_an_oversized_plan_before_any_action_is_called() {
         let mut runtime = FakeRuntime {
             plans: [Ok(vec![
                 action("one", ExecutionMode::ReadOnly),
@@ -750,8 +770,129 @@ mod tests {
         };
         let report = run_auto(&mut runtime, "fixture task", config).unwrap();
         assert_eq!(report.status, RunStatus::ActionLimit);
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn later_plan_must_fit_the_remaining_action_budget() {
+        let mut runtime = FakeRuntime {
+            plans: [
+                Ok(vec![action("first", ExecutionMode::ReadOnly)]),
+                Ok(vec![
+                    action("second", ExecutionMode::ReadOnly),
+                    action("third", ExecutionMode::ReadOnly),
+                ]),
+            ]
+            .into(),
+            results: [Ok(ActionResult::Progress {
+                state_fingerprint: "after-first".into(),
+                evidence_ref: "test:first".into(),
+            })]
+            .into(),
+            verifications: [Verification::Incomplete {
+                state_fingerprint: "verified-first".into(),
+                reason: "continue".into(),
+            }]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            max_actions: 2,
+            ..RunConfig::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap();
+
+        assert_eq!(report.status, RunStatus::ActionLimit);
         assert_eq!(report.actions_executed, 1);
-        assert_eq!(runtime.execution_modes.len(), 1);
+        assert_eq!(runtime.execution_modes, vec![ExecutionMode::ReadOnly]);
+    }
+
+    #[test]
+    fn later_action_above_authority_ceiling_blocks_the_whole_plan_before_execution() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![
+                action("inspect", ExecutionMode::ReadOnly),
+                action("publish", ExecutionMode::Production),
+            ])]
+            .into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn later_mutating_action_without_idempotency_key_blocks_the_whole_plan() {
+        let mut unsafe_action = action("edit", ExecutionMode::LocalReversible);
+        unsafe_action.idempotency_key = None;
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![
+                action("inspect", ExecutionMode::ReadOnly),
+                unsafe_action,
+            ])]
+            .into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn duplicate_idempotency_keys_block_the_whole_plan_before_execution() {
+        let mut first = action("write-one", ExecutionMode::LocalReversible);
+        let mut second = action("write-two", ExecutionMode::LocalReversible);
+        first.idempotency_key = Some("same-key".into());
+        second.idempotency_key = Some("same-key".into());
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![first, second])].into(),
+            results: [
+                Ok(ActionResult::Progress {
+                    state_fingerprint: "one".into(),
+                    evidence_ref: "test:one".into(),
+                }),
+                Ok(ActionResult::Progress {
+                    state_fingerprint: "two".into(),
+                    evidence_ref: "test:two".into(),
+                }),
+            ]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn duplicate_action_ids_block_the_whole_plan_before_execution() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![
+                action("same-id", ExecutionMode::ReadOnly),
+                action("same-id", ExecutionMode::ReadOnly),
+            ])]
+            .into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
     }
 
     #[test]

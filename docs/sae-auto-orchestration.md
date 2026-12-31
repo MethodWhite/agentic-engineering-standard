@@ -16,7 +16,7 @@ verify outcome ── incomplete/no progress ┘ re-plan in thorough mode
 complete, blocked, repeated state, or budget stop
 ```
 
-Every plan, execution, and verification call receives the same resolved scope. `auto` is resolved once before the loop. An explicit `project` or `pc` scope cannot be changed by the provider. The install-preview CLI's `--scope auto` only resolves a setup target. It does not start the autonomous work loop.
+Every plan, execution, and verification call receives the same resolved scope. `auto` is resolved once before the loop. An explicit `project` or `pc` scope cannot be changed by the provider. Before the first action executes, the controller checks the entire provider plan for authority, idempotency keys, and unique action IDs and mutating-action keys. The install-preview CLI's `--scope auto` only resolves a setup target. It does not start the autonomous work loop.
 
 ## Automatic mode selection
 
@@ -37,7 +37,7 @@ An authorization reference in `RunConfig` is an audit pointer, not proof of appr
 
 ## Loop bounds and stop conditions
 
-The current library defaults to eight planning iterations, forty executed actions, and a repeated-state limit of two observations. It rejects configurations above hard ceilings of 64 iterations, 500 actions, and five repeated states. A run stops when:
+The current library defaults to eight planning iterations, forty executed actions, and a repeated-state limit of two observations. It rejects configurations above hard ceilings of 64 iterations, 500 actions, and five repeated states. Each provider plan must fit entirely within the remaining action budget. An oversized plan is rejected before any action in that plan executes, so the controller does not partially execute a plan merely to discover the limit. A run stops when:
 
 - verification confirms the requested acceptance outcome;
 - an action requires more authority than the configured ceiling;
