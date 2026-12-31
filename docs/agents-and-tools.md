@@ -2,7 +2,13 @@
 
 ## Delegation
 
-Delegate only when parallel work has independent, bounded outputs. Every agent receives an RCTF brief, allowed paths/resources, forbidden actions, evidence required and integration owner. Avoid duplicate agents and broad overlapping edits. The orchestrator reconciles results and owns final verification.
+Choose parallelism by expected value. Independent workstreams, distinct expertise, or a useful adversarial review can justify it. Do not delegate trivial work, add agents to meet a quota, or create more coordination cost than expected benefit.
+
+Delegate only when parallel work has independent, bounded outputs. Every agent receives an RCTF brief, allowed paths/resources, forbidden actions, acceptance evidence, output format, and one accountable integrator. Partition files or worktrees and agree before crossing boundaries. Avoid duplicate agents and broad overlapping edits.
+
+Every handoff includes changed paths or read-only scope, commands and results, handoff evidence, limitations, and unresolved findings. The **one accountable integrator** reconciles handoffs, records accepted debt in the canonical tracker, and **independently verifies delegated claims** before final reporting. Agent assertions, summaries, and green subtask tests do not transfer final accountability. Production, external shared-state, secrets, and destructive actions retain their explicit authorization gates.
+
+See [technical debt management](debt-management.md) for iteration-close and deferred-work criteria.
 
 ## Permission tiers
 

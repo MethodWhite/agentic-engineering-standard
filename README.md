@@ -16,6 +16,7 @@ Every agent must load the global rules at the start of each task, choose the sma
 - **Organize deployment files deliberately**: use the `deployment-operations` profile for live server path/layout/cleanup work; inventory service references and keep source, secrets, durable state, backups, and runtime artifacts separate.
 - **Prove the deployed artifact is the one you tested**: for production, record source identity, artifact digest, observed runtime digest/health, backup, rollback, and alert-path evidence in `templates/release-evidence.json`; validate its structure with `python3 scripts/check_release_evidence.py <file>`.
 - **Exclude ODD** (Organic-Driven Development) by owner preference because it has harmed rather than improved this workflow, and **exclude GitNexus**.
+- **Close with zero hidden, ownerless, or unbounded technical debt**, rather than promising that debt can never arise. Use proportionate tracking and time-bounded risk acceptance for exceptions.
 - **Do not declare an iteration complete without validation** of the changed path: load, exercise, observe and verify it; report exact evidence and gaps.
 
 ## Minimum workflow
@@ -42,6 +43,8 @@ Security applies to both the AI-assisted engineering environment (agents, skills
 ## Reference map
 
 - [Standard workflow and completion gates](docs/workflow.md)
+- [Technical debt and iteration-close policy](docs/debt-management.md)
+- [Accepted technical debt record template](templates/technical-debt.md)
 - [Development-method landscape](docs/method-landscape.md)
 - [Security and failure-review gates](docs/security.md)
 - [MCP lifecycle and operational record](docs/mcp-governance.md) · [record template](templates/mcp-server-record.md)

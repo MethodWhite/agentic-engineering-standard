@@ -28,6 +28,7 @@ class ReadmeTests(unittest.TestCase):
             "templates/release-evidence.json",
             "scripts/check_release_evidence.py",
             "templates/incident-review.md",
+            "templates/technical-debt.md",
         ):
             with self.subTest(path=path):
                 self.assertIn(f"({path})", README)
@@ -52,3 +53,43 @@ class ReadmeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DebtAndDelegationPolicyTests(unittest.TestCase):
+    def test_standard_requires_no_unowned_or_hidden_debt_at_iteration_close(self):
+        workflow = (ROOT / "docs/workflow.md").read_text(encoding="utf-8")
+        debt = (ROOT / "docs/debt-management.md").read_text(encoding="utf-8")
+        self.assertIn("No iteration closes with hidden or ownerless debt", workflow)
+        self.assertIn("review date", debt)
+        self.assertIn("P0", debt)
+        self.assertIn("P1", debt)
+        self.assertIn("risk acceptance", debt)
+        self.assertIn("technical debt can recur", debt.lower())
+        self.assertIn("no process can promise", debt.lower())
+        self.assertIn("p0/p1 findings", debt.lower())
+
+    def test_multi_agent_work_has_single_integration_owner_and_verified_handoffs(self):
+        agents = (ROOT / "docs/agents-and-tools.md").read_text(encoding="utf-8")
+        workflow = (ROOT / "docs/workflow.md").read_text(encoding="utf-8")
+        self.assertIn("one accountable integrator", agents)
+        self.assertIn("handoff evidence", agents)
+        self.assertIn("verify delegated claims independently", workflow)
+        self.assertIn("choose parallelism by expected value", agents.lower())
+
+    def test_tiny_work_does_not_require_agents_or_debt_artifacts(self):
+        not_our_workflow = (ROOT / "docs/not-our-workflow.md").read_text(encoding="utf-8")
+        policy = not_our_workflow.lower()
+        self.assertIn("tiny tasks do not require agents", policy)
+        self.assertIn("or a new debt record", policy)
+
+    def test_debt_policy_is_linked_from_the_entrypoint(self):
+        self.assertIn("docs/debt-management.md", README)
+        self.assertTrue((ROOT / "docs/debt-management.md").is_file())
+
+    def test_accepted_debt_has_a_copyable_record_template(self):
+        template = ROOT / "templates/technical-debt.md"
+        self.assertTrue(template.is_file())
+        text = template.read_text(encoding="utf-8").lower()
+        for field in ("owner", "evidence", "mitigation", "closure criteria", "review date", "expiry", "risk acceptance"):
+            with self.subTest(field=field):
+                self.assertIn(field, text)
+        self.assertIn("canonical tracker", text)

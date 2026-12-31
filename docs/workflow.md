@@ -69,7 +69,9 @@ An iteration is not complete merely because files were installed, instructions w
 
 Use proportionate fixtures and avoid production side effects or real secrets. The gate validates the end-to-end path that changed; it does not require replaying every unrelated workflow on every small task.
 
-High-risk changes receive an independent review focused on spec compliance, code quality and security. Parallel agents are optional and risk/value-based, with non-overlapping RCTF briefs and a single integrator.
+High-risk changes receive an independent review focused on spec compliance, code quality and security. Parallel agents are optional and risk/value-based, with non-overlapping RCTF briefs and a single integrator. The integrator must verify delegated claims independently and remains accountable for the final result.
+
+For delegated work, the integrator reconciles every handoff and independently verifies material claims before closeout. Parallel output does not divide final accountability. See [technical debt management](debt-management.md) for the closeout classification and required record for any accepted debt.
 
 ## 6. Integrate and release
 
@@ -78,6 +80,8 @@ Commit reviewable units with conventional, meaningful messages. CI must pass bef
 ## 7. Close the loop
 
 Update specs/runbooks/ADRs only when the durable truth changed. Record evidence, known gaps, residual risks, and next step. Close the iteration only after the applicable workflow-validation gate above passes. Do not add process artifacts for a trivial edit.
+
+Before closing normal, high-risk, or production work, reconcile material findings and deferrals from the diff, test/security outputs, runtime checks, and agent handoffs. Classify each as resolved, explicitly accepted debt, justified non-debt/out-of-scope, or blocking. **No iteration closes with hidden or ownerless debt.** Accepted debt needs an accountable owner, evidence, mitigation, closure criteria, review/expiry date, and risk acceptance. Known critical/high security exposure or failed safety gates block release unless the applicable authority explicitly accepts the exact, time-bounded risk under the higher-level policy. Expired debt is re-triaged and never auto-renewed. Tiny tasks stay in the fast lane and do not require extra debt artifacts. Follow [technical debt management](debt-management.md).
 
 ### Key Learnings (localized task learnings)
 
