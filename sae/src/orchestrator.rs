@@ -302,7 +302,10 @@ pub fn run_auto<P: RuntimeProvider>(
             plan_mode = PlanMode::Thorough;
             continue;
         }
-
+        if actions.len() > config.max_actions.saturating_sub(report.actions_executed) {
+            report.status = RunStatus::ActionLimit;
+            return Ok(report);
+        }
         let mut replan = false;
         for action in actions {
             if action.id.trim().is_empty() {
@@ -730,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    fn action_budget_stops_before_the_next_action_is_called() {
+    fn action_budget_rejects_an_oversized_plan_before_any_action_is_called() {
         let mut runtime = FakeRuntime {
             plans: [Ok(vec![
                 action("one", ExecutionMode::ReadOnly),
@@ -750,8 +753,43 @@ mod tests {
         };
         let report = run_auto(&mut runtime, "fixture task", config).unwrap();
         assert_eq!(report.status, RunStatus::ActionLimit);
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn later_plan_must_fit_the_remaining_action_budget() {
+        let mut runtime = FakeRuntime {
+            plans: [
+                Ok(vec![action("first", ExecutionMode::ReadOnly)]),
+                Ok(vec![
+                    action("second", ExecutionMode::ReadOnly),
+                    action("third", ExecutionMode::ReadOnly),
+                ]),
+            ]
+            .into(),
+            results: [Ok(ActionResult::Progress {
+                state_fingerprint: "after-first".into(),
+                evidence_ref: "test:first".into(),
+            })]
+            .into(),
+            verifications: [Verification::Incomplete {
+                state_fingerprint: "verified-first".into(),
+                reason: "continue".into(),
+            }]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            max_actions: 2,
+            ..RunConfig::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap();
+
+        assert_eq!(report.status, RunStatus::ActionLimit);
         assert_eq!(report.actions_executed, 1);
-        assert_eq!(runtime.execution_modes.len(), 1);
+        assert_eq!(runtime.execution_modes, vec![ExecutionMode::ReadOnly]);
     }
 
     #[test]
