@@ -6,6 +6,17 @@ README = (ROOT / "README.md").read_text()
 
 
 class ReadmeTests(unittest.TestCase):
+    def test_cross_agent_adapter_catalog_covers_deepseek_and_workspace_only_hermes(self):
+        adapters = (ROOT / "docs/adapters.md").read_text(encoding="utf-8")
+        self.assertIn("~/.dsh/AGENTS.md", adapters)
+        self.assertIn("~/.agents/AGENTS.md", adapters)
+        self.assertIn("dsh-agent-instructions", adapters)
+        self.assertIn("--workspace-target", adapters)
+        self.assertIn("Do not assume this import path is global", adapters)
+        self.assertIn("docs/debt-management.md", adapters)
+        self.assertIn("cannot close with hidden, ownerless, or unbounded material debt", adapters)
+        self.assertIn("one accountable integrator", adapters)
+
     def test_readme_separates_required_workflow_from_optional_methods(self):
         required = README.split("## Non-negotiables", 1)[1].split("## ", 1)[0]
         self.assertNotIn("Complementary methods selected by need:", required)
