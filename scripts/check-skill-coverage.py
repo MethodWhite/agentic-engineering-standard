@@ -28,7 +28,7 @@ def skill_names(root: Path) -> set[str]:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--profile", required=True, help="One of: software-change, security-review, agentic-product, multi-agentic, mcp, frontend-react")
+    p.add_argument("--profile", required=True, help="Profile name from skills/registry.json")
     p.add_argument("--root", action="append", default=[], help="Additional skills root; repeatable")
     p.add_argument("--catalog", default=str(Path(__file__).resolve().parents[1] / "skills/registry.json"))
     args = p.parse_args()

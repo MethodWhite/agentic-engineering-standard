@@ -9,6 +9,10 @@ This is the human-readable index. The machine-readable profiles and exact pinned
 - [Verification before completion — Superpowers](https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/verification-before-completion/SKILL.md) (MIT): evidence before status claims.
 - Existing local `developed-secure` and `app-secure` skills remain the baseline for secure implementation and AppSec review.
 
+## Deployment and operations
+
+- First-party [`deployment-layout-hygiene`](../skills/deployment-layout-hygiene/SKILL.md) is required for live deployment directory changes, Compose/systemd path cleanup, file ownership changes and removal of generated artifacts. The `deployment-operations` profile pairs it with systematic debugging, verification-before-completion and secret scanning. It requires a live-reference inventory and explicit rollback before cleanup.
+
 ## Application and agentic security
 
 - [OWASP code review security](https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/code-security-skills/skills/code-review-security/SKILL.md) (CC-BY-4.0): use for authorized source review; requires its linked play and finding template.

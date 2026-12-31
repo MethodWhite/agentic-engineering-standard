@@ -31,6 +31,12 @@
     ],
     "documentation": [
       "cognitive-doc-design"
+    ],
+    "deployment-operations": [
+      "deployment-layout-hygiene",
+      "systematic-debugging",
+      "verification-before-completion",
+      "secrets-scan"
     ]
   },
   "skills": {
@@ -155,6 +161,11 @@
     "cognitive-doc-design": {
       "source": "installed local skill at ~/.agents/skills/cognitive-doc-design/SKILL.md",
       "note": "Existing installed Gentleman Programming skill; applies to docs needing fast comprehension."
+    },
+    "deployment-layout-hygiene": {
+      "source": "local standard skill: skills/deployment-layout-hygiene/SKILL.md",
+      "license": "CC-BY-4.0",
+      "note": "First-party MethodWhite skill; use for live deployment path organization, reference inventory and cleanup."
     }
   }
 }

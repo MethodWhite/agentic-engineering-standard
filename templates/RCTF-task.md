@@ -9,6 +9,7 @@
 - Constraints and in-scope paths/resources:
 - Out of scope:
 - Risk tier and authorization boundary:
+- For production: source/artifact/runtime identity, affected and explicitly excluded services, backup/restore gate, rollback artifact, and observation window:
 
 ## Task
 [Concrete objective]
@@ -24,3 +25,4 @@
 - Tests/checks and evidence:
 - Review/commit/PR expectations:
 - Report: results, gaps, residual risks, next step
+- For production, include the completed `templates/release-evidence.json` (or equivalent manifest) and validator result.

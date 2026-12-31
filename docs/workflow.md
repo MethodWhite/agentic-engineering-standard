@@ -35,6 +35,29 @@ Use TDD when practical: add a test that fails for the intended reason, implement
 
 Run focused tests, then relevant full suite/build/lint/type/security/dependency checks. Verify migrations, backward compatibility and generated artifacts. Report commands and exact results, including exclusions and environment caveats. Never weaken tests or claim unrun checks passed.
 
+### Production artifact and runtime parity
+
+For every production change, verify the **running artifact**, not only the source checkout or successful build:
+
+1. Record the source commit. If the source is not a Git checkout, record a deterministic source-tree SHA-256 and the exact path; if the tree is dirty, also record a diff/patch SHA-256. Never invent a commit or treat an untracked live directory as a reproducible source revision.
+2. Build an immutable/tagged candidate and record its digest plus the source identity embedded in the build (for example, OCI labels or a build-info endpoint/file).
+3. After rollout, query each changed service/container and confirm the running digest and source identity match that candidate. Check health and a real user-facing/readiness path; a mutable tag, container `running`, or source-file inspection alone is not evidence of deployed code.
+4. Preserve the prior artifact and exact rollback command. Verify rollback prerequisites before release; do not run broad prune or volume cleanup.
+5. Capture exact commands, outputs, timestamps, affected/excluded services, and evidence references in `templates/release-evidence.json`. Run `python3 scripts/check_release_evidence.py <file>`. The validator checks completeness and identity consistency only; a human/agent must independently inspect the evidence and live runtime.
+
+If artifact identity cannot be established, do not call the change deployed or fixed. For an emergency hotfix, make the source reproducible first (commit or deterministic tree+diff hashes), create a fresh backup appropriate to the blast radius, and document the narrowly scoped authorization and post-deploy review. This is not permission to bypass CI or other owner gates.
+
+### Monitoring and notification changes
+
+When a defect involves health checks, alerting, mail routing, retries, or noise, acceptance includes the **signal lifecycle**, not just a green process:
+
+- Reproduce the failure with a safe fixture and test its classification (including programmer/configuration errors versus expected dependency outages).
+- Verify the alert destination/tenant boundary, content, cooldown/deduplication, and no duplicate send on repeated identical failures. Use a fake outbox/test mailbox; do not generate production test mail unless explicitly authorized.
+- Exercise recovery/acknowledgment and prove the failure state clears without repeated “recovery” mail.
+- After production rollout, run an immediate health probe and observe at least one naturally scheduled check. For a recurring-alert fix, observe for at least one full alert cooldown or state the shorter evidence window and keep the iteration open until the cooldown window is covered.
+
+Never mute the alert or lengthen its cooldown as the primary fix for a false positive. Correct the faulty signal and retain actionable, deduplicated notification behavior.
+
 ### Iteration validation gate (including agent skills and workflow changes)
 
 An iteration is not complete merely because files were installed, instructions were written, coverage is green, or an agent says it followed them. Before closing a change that introduces or changes a skill, adapter, workflow, automation, or CI path:
@@ -46,7 +69,9 @@ An iteration is not complete merely because files were installed, instructions w
 
 Use proportionate fixtures and avoid production side effects or real secrets. The gate validates the end-to-end path that changed; it does not require replaying every unrelated workflow on every small task.
 
-High-risk changes receive an independent review focused on spec compliance, code quality and security. Parallel agents are optional and risk/value-based, with non-overlapping RCTF briefs and a single integrator.
+High-risk changes receive an independent review focused on spec compliance, code quality and security. Parallel agents are optional and risk/value-based, with non-overlapping RCTF briefs and a single integrator. The integrator must verify delegated claims independently and remains accountable for the final result.
+
+For delegated work, the integrator reconciles every handoff and independently verifies material claims before closeout. Parallel output does not divide final accountability. See [technical debt management](debt-management.md) for the closeout classification and required record for any accepted debt.
 
 ## 6. Integrate and release
 
@@ -55,6 +80,8 @@ Commit reviewable units with conventional, meaningful messages. CI must pass bef
 ## 7. Close the loop
 
 Update specs/runbooks/ADRs only when the durable truth changed. Record evidence, known gaps, residual risks, and next step. Close the iteration only after the applicable workflow-validation gate above passes. Do not add process artifacts for a trivial edit.
+
+Before closing normal, high-risk, or production work, reconcile material findings and deferrals from the diff, test/security outputs, runtime checks, and agent handoffs. Classify each as resolved, explicitly accepted debt, justified non-debt/out-of-scope, or blocking. **No iteration closes with hidden or ownerless debt.** Accepted debt needs an accountable owner, evidence, mitigation, closure criteria, review/expiry date, and risk acceptance. Known critical/high security exposure or failed safety gates block release unless the applicable authority explicitly accepts the exact, time-bounded risk under the higher-level policy. Expired debt is re-triaged and never auto-renewed. Tiny tasks stay in the fast lane and do not require extra debt artifacts. Follow [technical debt management](debt-management.md).
 
 ### Key Learnings (localized task learnings)
 
