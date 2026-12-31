@@ -60,6 +60,30 @@ When a defect involves health checks, alerting, mail routing, retries, or noise,
 
 Never mute the alert or lengthen its cooldown as the primary fix for a false positive. Correct the faulty signal and retain actionable, deduplicated notification behavior.
 
+### Automatic discovery and client auto-configuration
+
+When a change adds or repairs automatic configuration or service discovery (email
+autoconfig/autodiscover, DNS SRV records, `.well-known` endpoints, SSO discovery, mDNS,
+or similar), a single URL or DNS record returning success is not evidence that the
+client's automatic mode works. Acceptance must cover the lookup matrix the target
+clients actually use:
+
+1. Serve and verify **every lookup path** target clients try, including primary and
+   fallback endpoints (for Mozilla/Thunderbird autoconfig, both
+   `autoconfig.<domain>/mail/config-v1.1.xml` and
+   `<domain>/.well-known/autoconfig/mail/config-v1.1.xml`, plus RFC 6186 SRV records
+   where relevant). A missing fallback endpoint is a real defect, even when the
+   primary endpoint returns 200.
+2. Validate what the client consumes: DNS answers through public resolvers, TLS
+   certificate and SNI through any proxy/WAF, redirects, content type, XML/JSON
+   schema, and the advertised host, port, TLS mode, and authentication settings.
+3. Exercise the real client or its documented lookup/parser and confirm automatic
+   setup succeeds from an external network. `curl` or a synthetic check against one
+   endpoint is supporting evidence only, not proof of automatic mode.
+4. Record the endpoints checked, exact responses, client result, and cache/proxy
+   caveats in the task evidence. If a real client cannot be exercised, mark automatic
+   mode **not validated** and keep the work open instead of reporting it fixed.
+
 ### Iteration validation gate (including agent skills and workflow changes)
 
 An iteration is not complete merely because files were installed, instructions were written, coverage is green, or an agent says it followed them. Before closing a change that introduces or changes a skill, adapter, workflow, automation, or CI path:
