@@ -1,5 +1,9 @@
+use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt};
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, OpenOptions};
 use std::env;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,6 +27,7 @@ impl Scope {
 struct Plan {
     scope: Scope,
     root: PathBuf,
+    root_dir: Dir,
     detected_signals: Vec<String>,
     profiles: Vec<String>,
 }
@@ -113,6 +118,8 @@ fn build_plan(scope: Scope, root: &Path, requested_profiles: &[String]) -> Resul
     if !root.is_dir() {
         return Err(format!("Root directory does not exist: {}", root.display()));
     }
+    let root_dir = Dir::open_ambient_dir(root, ambient_authority())
+        .map_err(|error| format!("Cannot open project root {}: {error}", root.display()))?;
 
     let catalog = load_catalog()?;
     for profile in requested_profiles {
@@ -208,6 +215,7 @@ fn build_plan(scope: Scope, root: &Path, requested_profiles: &[String]) -> Resul
     Ok(Plan {
         scope: selected_scope,
         root: root.to_path_buf(),
+        root_dir,
         detected_signals: signals,
         profiles,
     })
@@ -268,63 +276,232 @@ fn has_suffix_marker(root: &Path, suffixes: &[&str]) -> bool {
 }
 
 fn apply_scaffold(plan: &Plan) -> Result<Vec<PathBuf>, String> {
+    apply_scaffold_with_writer(plan, write_new_file)
+}
+
+fn apply_scaffold_with_writer<F>(plan: &Plan, mut write_file: F) -> Result<Vec<PathBuf>, String>
+where
+    F: FnMut(&Dir, &Path, &[u8]) -> Result<(), String>,
+{
     let (manifest_name, instruction_path) = match plan.scope {
-        Scope::Project => ("project.toml", Some(plan.root.join("AGENTS.md"))),
+        Scope::Project => ("project.toml", Some(PathBuf::from("AGENTS.md"))),
         Scope::Pc => ("pc.toml", None),
         Scope::Auto => return Err("Resolve scope before applying a plan".to_string()),
     };
-    let sae_dir = plan.root.join(".sae");
-    match fs::symlink_metadata(&sae_dir) {
+    let root_dir = &plan.root_dir;
+    ensure_root_directory_binding(&plan.root, root_dir)?;
+    let instructions_exist = if let Some(path) = instruction_path.as_deref() {
+        existing_exact_file(root_dir, path, render_project_instructions().as_bytes())?
+    } else {
+        false
+    };
+    let (sae_dir, created_sae_dir) = ensure_sae_directory(root_dir)?;
+    let manifest_name = Path::new(manifest_name);
+    let manifest = render_manifest(plan);
+    let manifest_exists = existing_exact_file(&sae_dir, manifest_name, manifest.as_bytes())?;
+
+    if manifest_exists && (instruction_path.is_none() || instructions_exist) {
+        ensure_root_directory_binding(&plan.root, root_dir)?;
+        ensure_sae_directory_binding(root_dir, &sae_dir)?;
+        return Ok(Vec::new());
+    }
+
+    let mut written = Vec::new();
+    let mut created_paths = Vec::new();
+    if !manifest_exists {
+        if let Err(error) = write_file(&sae_dir, manifest_name, manifest.as_bytes()) {
+            let rollback = cleanup_empty_sae_directory(root_dir, created_sae_dir);
+            return Err(add_rollback_result(error, rollback));
+        }
+        written.push((true, manifest_name.to_path_buf()));
+        created_paths.push(plan.root.join(".sae").join(manifest_name));
+    }
+    if let Some(path) = instruction_path
+        && !instructions_exist
+    {
+        if let Err(error) = write_file(root_dir, &path, render_project_instructions().as_bytes()) {
+            let rollback = rollback_created_files(&written, root_dir, &sae_dir, created_sae_dir);
+            return Err(add_rollback_result(error, rollback));
+        }
+        written.push((false, path));
+        created_paths.push(plan.root.join("AGENTS.md"));
+    }
+    if let Err(error) = ensure_root_directory_binding(&plan.root, root_dir)
+        .and_then(|()| ensure_sae_directory_binding(root_dir, &sae_dir))
+    {
+        let rollback = rollback_created_files(&written, root_dir, &sae_dir, created_sae_dir);
+        return Err(add_rollback_result(error, rollback));
+    }
+    Ok(created_paths)
+}
+
+fn ensure_root_directory_binding(root_path: &Path, root_dir: &Dir) -> Result<(), String> {
+    let opened = root_dir
+        .dir_metadata()
+        .map_err(|error| format!("Cannot inspect opened project root: {error}"))?;
+    let current_dir = Dir::open_ambient_dir(root_path, ambient_authority())
+        .map_err(|error| format!("Project root changed during scaffold: {error}"))?;
+    let current = current_dir
+        .dir_metadata()
+        .map_err(|error| format!("Cannot inspect current project root: {error}"))?;
+    if current.dev() != opened.dev() || current.ino() != opened.ino() {
+        return Err("Project root changed during scaffold".to_string());
+    }
+    Ok(())
+}
+
+fn existing_exact_file(dir: &Dir, path: &Path, expected: &[u8]) -> Result<bool, String> {
+    match dir.symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(format!("Cannot inspect {}: {error}", path.display())),
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            Err(format!("Refusing to replace {}", path.display()))
+        }
+        Ok(metadata) if metadata.len() != expected.len() as u64 => {
+            Err(format!("Refusing to overwrite {}", path.display()))
+        }
+        Ok(_) => {
+            let mut options = OpenOptions::new();
+            options.read(true).follow(FollowSymlinks::No);
+            let mut file = dir
+                .open_with(path, &options)
+                .map_err(|error| format!("Cannot safely read {}: {error}", path.display()))?;
+            let mut existing = Vec::new();
+            file.read_to_end(&mut existing)
+                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+            if existing == expected {
+                Ok(true)
+            } else {
+                Err(format!("Refusing to overwrite {}", path.display()))
+            }
+        }
+    }
+}
+
+fn ensure_sae_directory(root_dir: &Dir) -> Result<(Dir, bool), String> {
+    const SAE_DIR: &str = ".sae";
+    match root_dir.symlink_metadata(SAE_DIR) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            return Err(format!("Refusing to follow symlink {}", sae_dir.display()));
+            Err(format!("Refusing to follow symlink {SAE_DIR}"))
         }
         Ok(metadata) if !metadata.is_dir() => {
-            return Err(format!(
-                "SAE path is not a directory: {}",
-                sae_dir.display()
-            ));
+            Err(format!("SAE path is not a directory: {}", SAE_DIR))
         }
-        _ => {}
+        Ok(_) => root_dir
+            .open_dir_nofollow(SAE_DIR)
+            .map(|dir| (dir, false))
+            .map_err(|error| format!("Cannot safely open {}: {error}", SAE_DIR)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => match root_dir
+            .create_dir(SAE_DIR)
+        {
+            Ok(()) => root_dir
+                .open_dir_nofollow(SAE_DIR)
+                .map(|dir| (dir, true))
+                .map_err(|error| format!("Cannot safely open newly created {}: {error}", SAE_DIR)),
+            Err(create_error) if create_error.kind() == std::io::ErrorKind::AlreadyExists => {
+                root_dir
+                    .open_dir_nofollow(SAE_DIR)
+                    .map(|dir| (dir, false))
+                    .map_err(|error| format!("Refusing unsafe SAE path {}: {error}", SAE_DIR))
+            }
+            Err(create_error) => Err(format!("Cannot create {}: {create_error}", SAE_DIR)),
+        },
+        Err(error) => Err(format!("Cannot inspect {}: {error}", SAE_DIR)),
     }
-    let manifest_path = sae_dir.join(manifest_name);
-    if path_exists_including_symlink(&manifest_path) {
-        return Err(format!("Refusing to overwrite {}", manifest_path.display()));
-    }
-    if let Some(path) = &instruction_path
-        && path_exists_including_symlink(path)
-    {
-        return Err(format!("Refusing to overwrite {}", path.display()));
-    }
-
-    fs::create_dir_all(&sae_dir)
-        .map_err(|err| format!("Cannot create {}: {err}", sae_dir.display()))?;
-    write_new_file(&manifest_path, render_manifest(plan).as_bytes())?;
-    let mut written = vec![manifest_path];
-    if let Some(path) = instruction_path {
-        if let Err(error) = write_new_file(&path, render_project_instructions().as_bytes()) {
-            let _ = fs::remove_file(&written[0]);
-            return Err(error);
-        }
-        written.push(path);
-    }
-    Ok(written)
 }
 
-fn path_exists_including_symlink(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok()
+fn ensure_sae_directory_binding(root_dir: &Dir, sae_dir: &Dir) -> Result<(), String> {
+    const SAE_DIR: &str = ".sae";
+    let opened = sae_dir
+        .dir_metadata()
+        .map_err(|error| format!("Cannot inspect opened {SAE_DIR} directory: {error}"))?;
+    let current_dir = root_dir
+        .open_dir_nofollow(SAE_DIR)
+        .map_err(|error| format!("SAE directory changed during scaffold: {error}"))?;
+    let current = current_dir
+        .dir_metadata()
+        .map_err(|error| format!("Cannot inspect current {SAE_DIR} directory: {error}"))?;
+    if current.dev() != opened.dev() || current.ino() != opened.ino() {
+        return Err("SAE directory changed during scaffold".to_string());
+    }
+    Ok(())
 }
 
-fn write_new_file(path: &Path, contents: &[u8]) -> Result<(), String> {
-    use std::fs::OpenOptions;
-    use std::io::Write;
+fn rollback_created_files(
+    paths: &[(bool, PathBuf)],
+    root_dir: &Dir,
+    sae_dir: &Dir,
+    created_sae_dir: bool,
+) -> Result<(), String> {
+    let mut failures = Vec::new();
+    for (in_sae_dir, path) in paths.iter().rev() {
+        let target_dir = if *in_sae_dir { sae_dir } else { root_dir };
+        if let Err(error) = remove_created_file(target_dir, path) {
+            failures.push(error);
+        }
+    }
+    if let Err(error) = cleanup_empty_sae_directory(root_dir, created_sae_dir) {
+        failures.push(error);
+    }
+    finish_rollback(failures)
+}
 
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|err| format!("Cannot safely create {}: {err}", path.display()))?;
-    file.write_all(contents)
-        .map_err(|err| format!("Cannot write {}: {err}", path.display()))
+fn remove_created_file(dir: &Dir, path: &Path) -> Result<(), String> {
+    match dir.remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!(
+            "Cannot remove partial file {}: {error}",
+            path.display()
+        )),
+    }
+}
+
+fn cleanup_empty_sae_directory(root_dir: &Dir, created_by_this_run: bool) -> Result<(), String> {
+    if created_by_this_run {
+        match root_dir.remove_dir(".sae") {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("Cannot remove empty directory .sae: {error}")),
+        }
+    } else {
+        Ok(())
+    }
+}
+
+fn finish_rollback(failures: Vec<String>) -> Result<(), String> {
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
+    }
+}
+
+fn add_rollback_result(error: String, rollback: Result<(), String>) -> String {
+    match rollback {
+        Ok(()) => error,
+        Err(rollback_error) => format!("{error}; rollback incomplete: {rollback_error}"),
+    }
+}
+
+fn write_new_file(dir: &Dir, path: &Path, contents: &[u8]) -> Result<(), String> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    let mut file = dir
+        .open_with(path, &options)
+        .map_err(|error| format!("Cannot safely create {}: {error}", path.display()))?;
+    if let Err(error) = file.write_all(contents) {
+        drop(file);
+        let cleanup = dir.remove_file(path);
+        return Err(match cleanup {
+            Ok(()) => format!("Cannot write {}: {error}", path.display()),
+            Err(cleanup_error) => format!(
+                "Cannot write {}: {error}; partial file cleanup failed: {cleanup_error}",
+                path.display()
+            ),
+        });
+    }
+    Ok(())
 }
 
 fn render_manifest(plan: &Plan) -> String {
@@ -616,6 +793,139 @@ mod tests {
     }
 
     #[test]
+    fn applying_the_same_project_scaffold_twice_is_a_noop_and_preserves_files() {
+        let root = temp_dir();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+        let first_created = apply_scaffold(&plan).unwrap();
+        let manifest_path = root.join(".sae/project.toml");
+        let instructions_path = root.join("AGENTS.md");
+        let manifest_before = fs::read(&manifest_path).unwrap();
+        let instructions_before = fs::read(&instructions_path).unwrap();
+
+        let second_created = apply_scaffold(&plan).unwrap();
+
+        assert_eq!(first_created.len(), 2);
+        assert!(second_created.is_empty());
+        assert_eq!(fs::read(manifest_path).unwrap(), manifest_before);
+        assert_eq!(fs::read(instructions_path).unwrap(), instructions_before);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_scaffold_resumes_when_the_exact_manifest_exists_and_agents_file_is_missing() {
+        let root = temp_dir();
+        let sae_dir = root.join(".sae");
+        fs::create_dir(&sae_dir).unwrap();
+        fs::write(
+            sae_dir.join("project.toml"),
+            "schema_version = 1\nmanaged_by = \"SAE\"\nscope = \"project\"\nprofiles = [\"rust\"]\ndetected_signals = []\n\n# Profile choices are recommendations. Skills, MCPs, and services require separate review and activation.\n",
+        )
+        .unwrap();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let created = apply_scaffold(&plan).unwrap();
+
+        assert_eq!(created, vec![root.join("AGENTS.md")]);
+        assert!(root.join("AGENTS.md").is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_second_scaffold_write_rolls_back_files_created_by_this_run() {
+        let root = temp_dir();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+        let instructions_path = Path::new("AGENTS.md");
+
+        let result = apply_scaffold_with_writer(&plan, |dir, path, contents| {
+            if path == instructions_path {
+                Err("fixture write failure".into())
+            } else {
+                write_new_file(dir, path, contents)
+            }
+        });
+
+        assert!(result.unwrap_err().contains("fixture write failure"));
+        assert!(!root.join(".sae/project.toml").exists());
+        assert!(!root.join(".sae").exists());
+        assert!(!root.join("AGENTS.md").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scaffold_does_not_follow_sae_symlink_installed_after_validation() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let outside = temp_dir();
+        let plan = build_plan(Scope::Pc, &root, &[]).unwrap();
+        let sae_path = root.join(".sae");
+        let moved_sae_path = root.join(".sae-original");
+        let outside_manifest = outside.join("pc.toml");
+
+        let result = apply_scaffold_with_writer(&plan, |dir, path, contents| {
+            fs::rename(&sae_path, &moved_sae_path).unwrap();
+            symlink(&outside, &sae_path).unwrap();
+            write_new_file(dir, path, contents)
+        });
+
+        assert!(result.is_err());
+        assert!(!outside_manifest.exists());
+        assert!(!moved_sae_path.join("pc.toml").exists());
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scaffold_does_not_follow_agents_symlink_installed_after_validation() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let outside = temp_dir();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+        let outside_agents = outside.join("AGENTS.md");
+
+        let result = apply_scaffold_with_writer(&plan, |dir, path, contents| {
+            if path == Path::new("project.toml") {
+                symlink(&outside_agents, root.join("AGENTS.md")).unwrap();
+            }
+            write_new_file(dir, path, contents)
+        });
+
+        assert!(result.is_err());
+        assert!(!outside_agents.exists());
+        assert!(!root.join(".sae/project.toml").exists());
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_uses_the_root_directory_opened_when_the_plan_was_built() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let outside = temp_dir();
+        let moved_root = root.with_file_name(format!(
+            "{}-moved",
+            root.file_name().unwrap().to_string_lossy()
+        ));
+        let plan = build_plan(Scope::Pc, &root, &[]).unwrap();
+
+        fs::rename(&root, &moved_root).unwrap();
+        symlink(&outside, &root).unwrap();
+
+        assert!(apply_scaffold(&plan).is_err());
+
+        assert!(!outside.join(".sae").exists());
+        assert!(!moved_root.join(".sae").exists());
+        fs::remove_file(&root).unwrap();
+        fs::remove_dir_all(&moved_root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
     fn pc_scaffold_creates_only_the_sae_owned_profile() {
         let root = temp_dir();
         let plan = build_plan(Scope::Pc, &root, &["mcp".into()]).unwrap();
@@ -633,12 +943,16 @@ mod tests {
         let outside = temp_dir();
         symlink(&outside, root.join(".sae")).unwrap();
         let plan = build_plan(Scope::Pc, &root, &[]).unwrap();
+        fs::write(outside.join("pc.toml"), render_manifest(&plan)).unwrap();
         assert!(
             apply_scaffold(&plan)
                 .unwrap_err()
                 .contains("Refusing to follow symlink")
         );
-        assert!(fs::read_dir(&outside).unwrap().next().is_none());
+        assert_eq!(
+            fs::read_to_string(outside.join("pc.toml")).unwrap(),
+            render_manifest(&plan)
+        );
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(outside).unwrap();
     }

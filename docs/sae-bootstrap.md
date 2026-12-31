@@ -28,7 +28,18 @@ Apply the current scaffold only after reviewing the preview:
 cargo run --manifest-path sae/Cargo.toml -- plan --scope project --root . --profile rust --apply
 ```
 
-The command is read-only unless `--apply` is supplied. The current binary uses only the Rust standard library. It does not download or execute code.
+The command is read-only unless `--apply` is supplied. The scaffold filesystem path uses capability-relative I/O through `cap-std` and `cap-fs-ext`. The bootstrap does not access the network or install or execute selected capabilities.
+
+The selected root is opened as a directory capability while building the plan and reused during apply. The `.sae` directory is opened without following symlinks. Reads, exclusive file creation, rollback, and directory cleanup are relative to the opened directory handles, and SAE checks that the selected root and `.sae` entry still refer to those handles before reporting success. A path replacement detected during apply fails closed.
+
+The two direct filesystem dependencies are pinned to `4.0.3` in `sae/Cargo.toml`. Their crates.io archive SHA-256 values are recorded in `sae/Cargo.lock`, and both packages identify upstream commit [`b7acf8e`](https://github.com/bytecodealliance/cap-std/tree/b7acf8e8807fe3fab991884d2208b7e03d35a409). Both are licensed `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`.
+
+| Crate | Purpose in SAE | Archive SHA-256 |
+|---|---|---|
+| `cap-std 4.0.3` | Open and use directory-relative filesystem capabilities | `c1ec78e242cfa2cfe276807ac2ecc00315a6c97786977414bcd1c3963b6c91b8` |
+| `cap-fs-ext 4.0.3` | Open the `.sae` directory without following a symlink | `56ff379b70af8e08307a8f65e7040c7301cb4a572538ade16b4984f0da77847f` |
+
+Applying the same project or PC plan again is a no-op when the existing SAE-owned files exactly match the generated content. If a previous attempt stopped after creating only part of the scaffold, retry can create the still-missing file when existing content matches. Any changed, non-regular, or symlinked target is treated as a conflict and is preserved. This bootstrap does not reconcile or replace user-edited files.
 
 ## Installation scopes
 
@@ -84,6 +95,7 @@ Each stage needs a representative fixture and a passing validation gate before i
 - [ ] Preview shows the chosen scope, detected signals, selected profiles, target paths, and files to change.
 - [ ] No change occurs without an explicit apply action.
 - [ ] Existing user instructions and runtime configurations are preserved or the operation stops with a conflict.
+- [ ] Repeating an identical scaffold is a no-op, and a partial retry never overwrites changed content.
 - [ ] No credential is read, copied, emitted, or stored by setup.
 - [ ] No Skill, MCP, service, network endpoint, or external installer is activated implicitly.
 - [ ] Installed capability sources, versions, permissions, owners, validation, and uninstall path are recorded.

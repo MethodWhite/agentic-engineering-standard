@@ -7,3 +7,5 @@ repository = "https://github.com/MethodWhite/agentic-engineering-standard"
 description = "Safe project and PC bootstrap foundation for the Agentic Engineering Standard"
 
 [dependencies]
+cap-fs-ext = "=4.0.3"
+cap-std = "=4.0.3"
