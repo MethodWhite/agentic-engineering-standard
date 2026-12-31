@@ -45,6 +45,22 @@ class ReadmeTests(unittest.TestCase):
             with self.subTest(acronym=acronym):
                 self.assertIn(acronym, README.split("## Method selection", 1)[1])
 
+
+    def test_automatic_discovery_requires_full_client_lookup_matrix(self):
+        workflow = " ".join((ROOT / "docs/workflow.md").read_text(encoding="utf-8").lower().split())
+        for term in (
+            "automatic discovery",
+            "autoconfig",
+            "well-known",
+            "srv records",
+            "not evidence that the client's automatic mode works",
+            "real client",
+            "not validated",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, workflow)
+
+
     def test_readme_has_a_clear_entry_path_to_authoritative_docs(self):
         for path in (
             "docs/workflow.md",
