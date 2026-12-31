@@ -83,10 +83,17 @@ class ReadmeTests(unittest.TestCase):
             "engram and synapsis are possible adapters",
             "not yet",
             "docker mailserver",
+            "go, java, kotlin, scala",
+            "memory-none",
+            "mcp-server-entry-template",
         ):
             with self.subTest(term=term):
                 self.assertIn(term, guide)
         self.assertIn("docs/sae-bootstrap.md", README)
+        catalog = ROOT / "sae/catalog.tsv"
+        self.assertTrue(catalog.is_file())
+        self.assertIn("no universally approved server recommendation", guide)
+        self.assertIn("catalog.tsv", guide)
         workflow = (ROOT / ".github/workflows/standard-checks.yml").read_text(encoding="utf-8")
         for command in ("cargo test --locked", "cargo fmt", "cargo clippy --locked"):
             with self.subTest(command=command):

@@ -1,0 +1,61 @@
+id	category	kind	source	revision	license	status	permissions	description
+rust	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects Cargo projects and records a Rust selection
+python	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects common Python project manifests
+node	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects package.json projects
+go	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects go.mod projects
+java	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects Maven or Gradle JVM projects
+kotlin	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects Kotlin Gradle projects
+scala	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects sbt projects
+dotnet	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects .NET solution or project files
+php	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects Composer projects
+ruby	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects Bundler projects
+swift	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects Swift Package Manager projects
+dart	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects Dart or Flutter manifests
+c-cpp	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects C or C++ CMake projects
+elixir	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	Detects Mix projects
+sql	language	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	User-selected database and SQL work profile
+react	framework	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	none	User-selected React work profile
+containers	operations	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	local-filesystem	Container build and operations guidance
+mail-dms	operations	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	mail-infrastructure	Docker Mailserver planning and deployment guidance only
+mcp	integration	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	MCP-client-configuration	MCP lifecycle and server review profile
+multi-agent	agentic	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	delegation	Multi-agent design and delegation profile
+docs	documentation	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	local-filesystem	Documentation and context engineering profile
+security	security	project-profile	SAE-builtin	main	CC-BY-4.0	bootstrap-only	local-filesystem	Security review and hardening profile
+skill-developed-secure	security	skill	local-first-party	1.0	Apache-2.0	local-reference	local-filesystem	Secure implementation procedure
+skill-app-secure	security	skill	local-first-party	1.0	Apache-2.0	local-reference	local-filesystem	Application security review procedure
+skill-test-driven-development	engineering	skill	https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/test-driven-development/SKILL.md	522986dabe61efd8bee711a6ffe30df679cf6195	MIT	reviewed-reference	local-filesystem	Test-first behavior change workflow
+skill-systematic-debugging	engineering	skill	https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/systematic-debugging/SKILL.md	522986dabe61efd8bee711a6ffe30df679cf6195	MIT	reviewed-reference	local-filesystem	Root-cause-first debugging workflow
+skill-verification-before-completion	engineering	skill	https://github.com/obra/Superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/verification-before-completion/SKILL.md	522986dabe61efd8bee711a6ffe30df679cf6195	MIT	reviewed-reference	local-filesystem	Evidence-based completion checks
+skill-code-review-security	security	skill	https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/code-security-skills/skills/code-review-security/SKILL.md	65d4efd2cd0b081d52101e9708792b944e4ddebb	CC-BY-4.0	reviewed-reference	local-filesystem	OWASP source review skill reference
+skill-secrets-scan	security	skill	https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/code-security-skills/skills/secrets-scan/SKILL.md	65d4efd2cd0b081d52101e9708792b944e4ddebb	CC-BY-4.0	reviewed-reference	local-filesystem	Secret exposure review without emitting secret values
+skill-agentic-ai-risk-assess	agentic-security	skill	https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/skills/agentic-ai-risk-assess/SKILL.md	65d4efd2cd0b081d52101e9708792b944e4ddebb	CC-BY-4.0	reviewed-reference	local-filesystem	Agentic application risk review
+skill-mcp-server-review	mcp	skill	https://github.com/OWASP/secure-agent-playbook/blob/65d4efd2cd0b081d52101e9708792b944e4ddebb/plugins/ai-security-skills/skills/mcp-server-review/SKILL.md	65d4efd2cd0b081d52101e9708792b944e4ddebb	CC-BY-4.0	reviewed-reference	local-filesystem	MCP implementation and client configuration review
+skill-mcp-builder	mcp	skill	https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/mcp-builder/SKILL.md	c82f95bc9d46711013adb11f692bcd915f559ce0	verify upstream license	candidate-review	local-filesystem-and-network	MCP server design and implementation guidance
+skill-frontend-design	frontend	skill	https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/frontend-design/SKILL.md	c82f95bc9d46711013adb11f692bcd915f559ce0	verify upstream license	candidate-review	local-filesystem	Frontend design guidance
+skill-react-best-practices	frontend	skill	https://github.com/vercel-labs/agent-skills/blob/18e8440f8e9eebe072fe1617bf19af957e942a97/skills/react-best-practices/SKILL.md	18e8440f8e9eebe072fe1617bf19af957e942a97	verify package license	candidate-review	local-filesystem	React performance guidance
+skill-webapp-testing	frontend	skill	https://github.com/anthropics/skills/blob/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/webapp-testing/SKILL.md	c82f95bc9d46711013adb11f692bcd915f559ce0	verify upstream license	candidate-review	browser-and-local-filesystem	Web application test workflows
+skill-cognitive-doc-design	documentation	skill	~/.agents/skills/cognitive-doc-design/SKILL.md	local-installed	Apache-2.0	local-reference	local-filesystem	Progressive disclosure and review-oriented docs
+skill-deployment-layout-hygiene	operations	skill	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/skills/deployment-layout-hygiene/SKILL.md	main	CC-BY-4.0	local-reference	local-filesystem	Deployment source, state, backup, and runtime path hygiene
+framework-nextjs	framework	reference	https://nextjs.org/docs	current	upstream	reference-only	none	Example framework candidate pending a project-specific version and review
+framework-fastapi	framework	reference	https://fastapi.tiangolo.com/	current	upstream	reference-only	none	Example framework candidate pending a project-specific version and review
+framework-axum	framework	reference	https://docs.rs/axum/latest/axum/	current	upstream	reference-only	none	Example framework candidate pending a project-specific version and review
+framework-sveltekit	framework	reference	https://svelte.dev/docs/kit	current	upstream	reference-only	none	Example framework candidate pending a project-specific version and review
+framework-spring-boot	framework	reference	https://spring.io/projects/spring-boot	current	upstream	reference-only	none	Framework candidate pending a project-specific version and review
+framework-django	framework	reference	https://docs.djangoproject.com/	current	upstream	reference-only	none	Framework candidate pending a project-specific version and review
+framework-laravel	framework	reference	https://laravel.com/docs	current	upstream	reference-only	none	Framework candidate pending a project-specific version and review
+framework-rails	framework	reference	https://guides.rubyonrails.org/	current	upstream	reference-only	none	Framework candidate pending a project-specific version and review
+framework-vue	framework	reference	https://vuejs.org/guide/	current	upstream	reference-only	none	Framework candidate pending a project-specific version and review
+framework-angular	framework	reference	https://angular.dev/overview	current	upstream	reference-only	none	Framework candidate pending a project-specific version and review
+mcp-server-entry-template	mcp	integration-template	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/mcp-governance.md	main	CC-BY-4.0	review-before-adoption	server-specific	No MCP server is approved by this placeholder
+memory-none	memory	provider	SAE-interface	v1	CC-BY-4.0	optional	no-persistence	No persistent memory provider
+engram	memory	provider	SAE-interface	adapter-contract	provider-owned	optional	project-scoped-memory	Optional memory integration; validate its own runtime and evidence
+synapsis	memory	provider	SAE-interface	adapter-contract	provider-owned	experimental-optional	project-scoped-memory	Optional evolving integration; not the policy or project source of truth
+planning-native	planning	provider	SAE-interface	adapter-contract	provider-owned	provider-owned	project-task-state	Use the current agent/runtime planner and retain state in project records
+planning-external	planning	provider	SAE-interface	adapter-contract	provider-owned	provider-owned	project-task-state	Optional external planner requiring a separate provider review
+runtime-codex	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	Codex runtime adapter reference
+runtime-opencode	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	OpenCode runtime adapter reference
+runtime-claude-code	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	Claude Code runtime adapter reference
+runtime-gemini-cli	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	Gemini CLI runtime adapter reference
+runtime-copilot	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	GitHub Copilot runtime adapter reference
+runtime-deepseek-harness	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	DeepSeek Harness adapter reference
+runtime-hermes	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	Hermes Agent adapter reference

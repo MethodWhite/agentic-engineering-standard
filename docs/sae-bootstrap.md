@@ -1,8 +1,14 @@
 # SAE Bootstrap
 
-SAE Bootstrap is the Rust entrypoint for adopting the Agentic Engineering Standard. It is designed around three installation scopes and a reviewed, opt-in capability catalog. A profile describes a need. It does not grant access or install an integration by itself.
+SAE Bootstrap is the Rust entrypoint for adopting the Agentic Engineering Standard. It is designed around three installation scopes and a provenance- and review-state-bearing, opt-in capability catalog. A profile describes a need. It does not grant access or install an integration by itself.
 
 ## Quick path
+
+Browse capability candidates from the embedded catalog:
+
+```sh
+cargo run --manifest-path sae/Cargo.toml -- list
+```
 
 Build from this repository with the pinned Rust toolchain and preview a project plan:
 
@@ -36,20 +42,13 @@ Use an explicit `--root` for PC setup. This release does not infer which home di
 
 ## Current profiles
 
-| Profile | Typical use | Current detection |
-|---|---|---|
-| `rust` | Rust language work | `Cargo.toml` |
-| `python` | Python language work | `pyproject.toml`, `requirements.txt`, or `Pipfile` |
-| `node` | Node.js project work | `package.json` |
-| `react` | React user-interface work | Selected by the user |
-| `containers` | Container development and operations | Compose files or `Containerfile` |
-| `mail-dms` | Docker Mailserver research and deployment work | `mailserver.env` or `docker-mailserver/` |
-| `mcp` | MCP lifecycle and server work | `mcp.json` or `.mcp.json` |
-| `security` | Security review and hardening | Selected by the user |
-| `multi-agent` | Multi-agent architecture and delegation | Selected by the user |
-| `docs` | Standards, onboarding and technical documentation | Selected by the user |
+Common language profiles include Rust, Python, Node.js, Go, Java, Kotlin, Scala, .NET, PHP, Ruby, Swift, Dart, C/C++, and Elixir. SQL, React, and individual framework profiles are explicitly selected. Language markers are detected at the project root or one directory below. Framework profiles remain user-selected because filenames alone are weak evidence of framework use.
 
-Detection is a suggestion for planning, not proof that a project uses a framework or service. Review the plan before applying. The existing [`skills/registry.json`](../skills/registry.json) remains the source of reviewed Skill references and task profiles. A later catalog release must link profiles to exact reviewed skill records and report runtime availability before offering install actions.
+Other catalog areas include containers, Docker Mailserver guidance, MCP lifecycle review, security, multi-agent work, documentation, optional Skill references, runtime adapter references, and planning and memory provider interfaces. Catalog IDs such as `skill-mcp-server-review`, `memory-none`, `engram`, and `synapsis` are selectable records too. Selection records an interest in the manifest. It does not install or activate the capability.
+
+Detection is a suggestion for planning, not proof that a project uses a framework or service. Review the plan before applying. The machine-readable [`sae/catalog.tsv`](../sae/catalog.tsv) catalog includes project profiles, Skill references, framework candidates, runtime adapter references, memory and planning providers, and an MCP review-template entry. `list` displays each entry's category, type, status, permissions, license, revision, source and description. The catalog is data for informed selection, not an allowlist or automatic installer. Skill references with `candidate-review` or `reference-only` status require review before use. The standard's [`skills/registry.json`](../skills/registry.json) remains the canonical task-profile and pinned Skill reference catalog. Future install actions must resolve selected entries to exact reviewed artifacts, report active-runtime availability, and test load and removal before claiming support.
+
+The `mcp-server-entry-template` entry is intentionally not an approved MCP server. This initial catalog contains no universally approved server recommendation. A server must be evaluated for the target project, client, permissions, identity and data flow under [MCP governance](mcp-governance.md). The `mail-dms` profile is planning guidance. It does not install or configure a mail service.
 
 ## Architecture and boundaries
 
@@ -69,8 +68,8 @@ A profile selection never authorizes shell access, external APIs, production cre
 
 This is an incremental foundation. The current release only previews scope and writes a small project or PC selection manifest. It is **not yet** a complete cross-agent installer.
 
-1. **Catalog contract** — machine-readable capability entries, exact references and review state; tests reject unpinned or incomplete entries.
-2. **Project setup** — discover stack signals, ask or accept explicit profile choices, merge a thin adapter without replacing existing instructions, validate the active project's setup.
+1. **Catalog expansion and validation** — the starter catalog schema and records exist. Expand by capability area, require precise sources and review state, and add tests for stale or incomplete records.
+2. **Project setup** — discover more stack signals, ask or accept explicit profile choices, merge a thin adapter without replacing existing instructions, validate the active project's setup.
 3. **PC setup** — inspect supported runtimes, show per-file diffs and backups, apply selected adapters, and verify effective loaded-instruction reports where available.
 4. **Skills and MCPs** — recommend task-relevant reviewed candidates, preview exact artifacts, install only explicitly selected items, record provenance and hashes, validate load and permissions, and provide removal/rollback.
 5. **Planning, memory, and agent providers** — define portable interfaces and separate adapters for local and remote providers. Keep provider failures visible and preserve task state in the project's canonical tracker.
