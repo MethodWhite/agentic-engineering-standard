@@ -186,8 +186,8 @@ class CircleCIWorkflowTests(unittest.TestCase):
         config = config_path.read_text(encoding="utf-8")
         required = (
             "version: 2.1",
-            "cimg/rust:1.95.0",
-            "cimg/python:3.13.11",
+            "cimg/rust@sha256:3289fa7c7faafb9f8b809ce3d777c069cf53298e4ef944437b63955b70d724ef",
+            "cimg/python@sha256:eb5b322958c399edc0ebf0dac163c34c63655bd8e11d3fcef8ab802f931686e8",
             "cargo fmt --manifest-path sae/Cargo.toml -- --check",
             "cargo test --locked --manifest-path sae/Cargo.toml",
             "cargo clippy --locked --manifest-path sae/Cargo.toml -- -D warnings",

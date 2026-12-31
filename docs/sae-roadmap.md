@@ -6,7 +6,7 @@ This roadmap breaks SAE into reviewable phases. Each phase has an acceptance gat
 
 - **Canonical source:** this Git checkout, with the public remote `MethodWhite/agentic-engineering-standard`.
 - **Codex workspace:** a dedicated Codex Project should point to this local checkout so tasks, context, and phase tracking stay separate from application repositories.
-- **CI:** CircleCI is the only CI system for this repository. The checked-in configuration is `.circleci/config.yml`. No GitHub Actions workflow is maintained here.
+- **CI:** CircleCI is the only CI system for this repository. The checked-in configuration is `.circleci/config.yml`, and its executor images use verified multi-architecture digests. No GitHub Actions workflow is maintained here.
 - **Release boundary:** CI validates source. It has no deploy job, production credentials, mail/DNS changes, or production access.
 - **Phase ownership:** the project owner prioritizes and accepts phase gates. A single integrator owns each implementation iteration and its evidence.
 

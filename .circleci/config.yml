@@ -3,7 +3,8 @@ version: 2.1
 jobs:
   rust-quality:
     docker:
-      - image: cimg/rust:1.95.0
+      # Multi-architecture manifest digest for cimg/rust:1.95.0.
+      - image: cimg/rust@sha256:3289fa7c7faafb9f8b809ce3d777c069cf53298e4ef944437b63955b70d724ef
     resource_class: small
     steps:
       - checkout
@@ -19,7 +20,8 @@ jobs:
 
   python-quality:
     docker:
-      - image: cimg/python:3.13.11
+      # Multi-architecture manifest digest for cimg/python:3.13.11.
+      - image: cimg/python@sha256:eb5b322958c399edc0ebf0dac163c34c63655bd8e11d3fcef8ab802f931686e8
     resource_class: small
     steps:
       - checkout
