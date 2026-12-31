@@ -30,7 +30,7 @@ cargo run --manifest-path sae/Cargo.toml -- plan --scope project --root . --prof
 
 The command is read-only unless `--apply` is supplied. The scaffold filesystem path uses capability-relative I/O through `cap-std` and `cap-fs-ext`. The bootstrap does not access the network or install or execute selected capabilities.
 
-The selected root is opened as a directory capability while building the plan and reused during apply. The `.sae` directory is opened without following symlinks. Reads, exclusive file creation, rollback, and directory cleanup are relative to the opened directory handles, and SAE checks that the selected root and `.sae` entry still refer to those handles before reporting success. A path replacement detected during apply fails closed.
+The selected root is opened as a directory capability while building the plan and reused during apply. The `.sae` directory is opened without following symlinks. Reads and exclusive file creation are relative to the opened directory handles, and SAE checks that the selected root and `.sae` entry still refer to those handles before reporting success. A path replacement detected during apply fails closed. If an apply fails after writing begins, SAE preserves affected paths for inspection rather than deleting by pathname, since a concurrent replacement could otherwise cause cleanup to remove a user's file. The error lists affected paths. Review them before retrying.
 
 The two direct filesystem dependencies are pinned to `4.0.3` in `sae/Cargo.toml`. Their crates.io archive SHA-256 values are recorded in `sae/Cargo.lock`, and both packages identify upstream commit [`b7acf8e`](https://github.com/bytecodealliance/cap-std/tree/b7acf8e8807fe3fab991884d2208b7e03d35a409). Both are licensed `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`.
 
@@ -39,7 +39,7 @@ The two direct filesystem dependencies are pinned to `4.0.3` in `sae/Cargo.toml`
 | `cap-std 4.0.3` | Open and use directory-relative filesystem capabilities | `c1ec78e242cfa2cfe276807ac2ecc00315a6c97786977414bcd1c3963b6c91b8` |
 | `cap-fs-ext 4.0.3` | Open the `.sae` directory without following a symlink | `56ff379b70af8e08307a8f65e7040c7301cb4a572538ade16b4984f0da77847f` |
 
-Applying the same project or PC plan again is a no-op when the existing SAE-owned files exactly match the generated content. If a previous attempt stopped after creating only part of the scaffold, retry can create the still-missing file when existing content matches. Any changed, non-regular, or symlinked target is treated as a conflict and is preserved. This bootstrap does not reconcile or replace user-edited files.
+Applying the same project or PC plan again is a no-op when the existing SAE-owned files exactly match the generated content. If a previous attempt stopped after creating only part of the scaffold, retry can create the still-missing file when existing content matches. Any changed, partial, non-regular, or symlinked target is treated as a conflict and is preserved for manual inspection. This bootstrap does not reconcile or replace user-edited files.
 
 ## Installation scopes
 
@@ -47,7 +47,7 @@ Applying the same project or PC plan again is a no-op when the existing SAE-owne
 |---|---|---|
 | `project` | One repository or project folder | Writes `.sae/project.toml` and creates a thin root `AGENTS.md` only when no such file already exists. |
 | `pc` | A user's machine profile directory | Writes `.sae/pc.toml` under the selected root. It does not edit vendor-global agent files. |
-| `auto` | Chosen project or PC root | Detects a small set of project markers at the root and one directory below, without following child symlinks. A detected project or Git checkout selects `project`. Otherwise it selects `pc`. It previews the decision and does not write until `--apply`. |
+| `auto` | Chosen project or PC root | Detects a small set of regular project markers at the root and one directory below without following symlinks. A detected project or non-symlink Git metadata entry selects `project`. Otherwise it selects `pc`. It previews the decision and does not write until `--apply`. |
 
 Use an explicit `--root` for PC setup. This release does not infer which home directory or Windows profile should be modified.
 

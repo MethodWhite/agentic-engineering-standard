@@ -197,7 +197,11 @@ fn build_plan(scope: Scope, root: &Path, requested_profiles: &[String]) -> Resul
     }
 
     let selected_scope = match scope {
-        Scope::Auto if !signals.is_empty() || root.join(".git").exists() => Scope::Project,
+        Scope::Auto
+            if !signals.is_empty() || marker_exists_without_following(&root.join(".git")) =>
+        {
+            Scope::Project
+        }
         Scope::Auto => Scope::Pc,
         other => other,
     };
@@ -224,7 +228,7 @@ fn build_plan(scope: Scope, root: &Path, requested_profiles: &[String]) -> Resul
 fn has_marker(root: &Path, names: &[&str]) -> bool {
     if names
         .iter()
-        .any(|name| root.join(name).is_file() || root.join(name).is_dir())
+        .any(|name| marker_exists_without_following(&root.join(name)))
     {
         return true;
     }
@@ -242,8 +246,12 @@ fn has_marker(root: &Path, names: &[&str]) -> bool {
         }
         names
             .iter()
-            .any(|marker| entry.path().join(marker).is_file() || entry.path().join(marker).is_dir())
+            .any(|marker| marker_exists_without_following(&entry.path().join(marker)))
     })
+}
+
+fn marker_exists_without_following(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file() || metadata.is_dir())
 }
 
 fn has_suffix_marker(root: &Path, suffixes: &[&str]) -> bool {
@@ -310,8 +318,12 @@ where
     let mut created_paths = Vec::new();
     if !manifest_exists {
         if let Err(error) = write_file(&sae_dir, manifest_name, manifest.as_bytes()) {
-            let rollback = cleanup_empty_sae_directory(root_dir, created_sae_dir);
-            return Err(add_rollback_result(error, rollback));
+            return Err(describe_preserved_failure(
+                error,
+                Some((true, manifest_name.to_path_buf())),
+                &written,
+                created_sae_dir,
+            ));
         }
         written.push((true, manifest_name.to_path_buf()));
         created_paths.push(plan.root.join(".sae").join(manifest_name));
@@ -320,8 +332,12 @@ where
         && !instructions_exist
     {
         if let Err(error) = write_file(root_dir, &path, render_project_instructions().as_bytes()) {
-            let rollback = rollback_created_files(&written, root_dir, &sae_dir, created_sae_dir);
-            return Err(add_rollback_result(error, rollback));
+            return Err(describe_preserved_failure(
+                error,
+                Some((false, path)),
+                &written,
+                created_sae_dir,
+            ));
         }
         written.push((false, path));
         created_paths.push(plan.root.join("AGENTS.md"));
@@ -329,8 +345,12 @@ where
     if let Err(error) = ensure_root_directory_binding(&plan.root, root_dir)
         .and_then(|()| ensure_sae_directory_binding(root_dir, &sae_dir))
     {
-        let rollback = rollback_created_files(&written, root_dir, &sae_dir, created_sae_dir);
-        return Err(add_rollback_result(error, rollback));
+        return Err(describe_preserved_failure(
+            error,
+            None,
+            &written,
+            created_sae_dir,
+        ));
     }
     Ok(created_paths)
 }
@@ -427,60 +447,45 @@ fn ensure_sae_directory_binding(root_dir: &Dir, sae_dir: &Dir) -> Result<(), Str
     Ok(())
 }
 
-fn rollback_created_files(
-    paths: &[(bool, PathBuf)],
-    root_dir: &Dir,
-    sae_dir: &Dir,
+fn describe_preserved_failure(
+    error: String,
+    failed_path: Option<(bool, PathBuf)>,
+    written: &[(bool, PathBuf)],
     created_sae_dir: bool,
-) -> Result<(), String> {
-    let mut failures = Vec::new();
-    for (in_sae_dir, path) in paths.iter().rev() {
-        let target_dir = if *in_sae_dir { sae_dir } else { root_dir };
-        if let Err(error) = remove_created_file(target_dir, path) {
-            failures.push(error);
-        }
+) -> String {
+    let mut affected = written
+        .iter()
+        .map(|(in_sae_dir, path)| {
+            if *in_sae_dir {
+                PathBuf::from(".sae").join(path)
+            } else {
+                path.clone()
+            }
+        })
+        .collect::<Vec<_>>();
+    if let Some((in_sae_dir, path)) = failed_path {
+        affected.push(if in_sae_dir {
+            PathBuf::from(".sae").join(path)
+        } else {
+            path
+        });
     }
-    if let Err(error) = cleanup_empty_sae_directory(root_dir, created_sae_dir) {
-        failures.push(error);
+    if created_sae_dir {
+        affected.push(PathBuf::from(".sae/"));
     }
-    finish_rollback(failures)
-}
-
-fn remove_created_file(dir: &Dir, path: &Path) -> Result<(), String> {
-    match dir.remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!(
-            "Cannot remove partial file {}: {error}",
-            path.display()
-        )),
-    }
-}
-
-fn cleanup_empty_sae_directory(root_dir: &Dir, created_by_this_run: bool) -> Result<(), String> {
-    if created_by_this_run {
-        match root_dir.remove_dir(".sae") {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("Cannot remove empty directory .sae: {error}")),
-        }
+    affected.sort();
+    affected.dedup();
+    if affected.is_empty() {
+        error
     } else {
-        Ok(())
-    }
-}
-
-fn finish_rollback(failures: Vec<String>) -> Result<(), String> {
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(failures.join("; "))
-    }
-}
-
-fn add_rollback_result(error: String, rollback: Result<(), String>) -> String {
-    match rollback {
-        Ok(()) => error,
-        Err(rollback_error) => format!("{error}; rollback incomplete: {rollback_error}"),
+        let paths = affected
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "{error}; automatic cleanup was skipped to preserve concurrent changes; inspect affected paths: {paths}"
+        )
     }
 }
 
@@ -492,14 +497,10 @@ fn write_new_file(dir: &Dir, path: &Path, contents: &[u8]) -> Result<(), String>
         .map_err(|error| format!("Cannot safely create {}: {error}", path.display()))?;
     if let Err(error) = file.write_all(contents) {
         drop(file);
-        let cleanup = dir.remove_file(path);
-        return Err(match cleanup {
-            Ok(()) => format!("Cannot write {}: {error}", path.display()),
-            Err(cleanup_error) => format!(
-                "Cannot write {}: {error}; partial file cleanup failed: {cleanup_error}",
-                path.display()
-            ),
-        });
+        return Err(format!(
+            "Cannot write {}: {error}; the partial file was preserved for inspection",
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -770,6 +771,24 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn auto_scope_ignores_a_symlinked_project_marker() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let outside = temp_dir();
+        fs::write(outside.join("Cargo.toml"), "[package]\nname='outside'\n").unwrap();
+        symlink(outside.join("Cargo.toml"), root.join("Cargo.toml")).unwrap();
+
+        let plan = build_plan(Scope::Auto, &root, &[]).unwrap();
+
+        assert!(!plan.detected_signals.contains(&"rust".to_string()));
+        assert_eq!(plan.scope, Scope::Pc);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
     #[test]
     fn plan_rejects_unknown_profile() {
         let root = temp_dir();
@@ -831,7 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_second_scaffold_write_rolls_back_files_created_by_this_run() {
+    fn failed_second_scaffold_write_preserves_exact_files_for_safe_retry() {
         let root = temp_dir();
         let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
         let instructions_path = Path::new("AGENTS.md");
@@ -844,16 +863,42 @@ mod tests {
             }
         });
 
-        assert!(result.unwrap_err().contains("fixture write failure"));
-        assert!(!root.join(".sae/project.toml").exists());
-        assert!(!root.join(".sae").exists());
+        let error = result.unwrap_err();
+        assert!(error.contains("fixture write failure"));
+        assert!(error.contains("automatic cleanup was skipped"));
+        assert!(root.join(".sae/project.toml").is_file());
         assert!(!root.join("AGENTS.md").exists());
+        assert_eq!(apply_scaffold(&plan).unwrap(), vec![root.join("AGENTS.md")]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_second_scaffold_write_preserves_a_replacement_of_an_earlier_file() {
+        let root = temp_dir();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+        let manifest_path = root.join(".sae/project.toml");
+
+        let result = apply_scaffold_with_writer(&plan, |dir, path, contents| {
+            if path == Path::new("AGENTS.md") {
+                fs::remove_file(&manifest_path).unwrap();
+                fs::write(&manifest_path, "replacement owned by another writer\n").unwrap();
+                Err("fixture write failure".into())
+            } else {
+                write_new_file(dir, path, contents)
+            }
+        });
+
+        assert!(result.unwrap_err().contains("fixture write failure"));
+        assert_eq!(
+            fs::read_to_string(&manifest_path).unwrap(),
+            "replacement owned by another writer\n"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
     #[test]
-    fn scaffold_does_not_follow_sae_symlink_installed_after_validation() {
+    fn scaffold_does_not_follow_sae_symlink_and_preserves_created_file_for_inspection() {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir();
@@ -871,14 +916,14 @@ mod tests {
 
         assert!(result.is_err());
         assert!(!outside_manifest.exists());
-        assert!(!moved_sae_path.join("pc.toml").exists());
+        assert!(moved_sae_path.join("pc.toml").is_file());
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(outside).unwrap();
     }
 
     #[cfg(unix)]
     #[test]
-    fn scaffold_does_not_follow_agents_symlink_installed_after_validation() {
+    fn scaffold_does_not_follow_agents_symlink_and_preserves_manifest_for_inspection() {
         use std::os::unix::fs::symlink;
 
         let root = temp_dir();
@@ -895,7 +940,7 @@ mod tests {
 
         assert!(result.is_err());
         assert!(!outside_agents.exists());
-        assert!(!root.join(".sae/project.toml").exists());
+        assert!(root.join(".sae/project.toml").is_file());
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(outside).unwrap();
     }
