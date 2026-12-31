@@ -67,6 +67,31 @@ class ReadmeTests(unittest.TestCase):
                 self.assertIn(f"({path})", README)
                 self.assertTrue((ROOT / path).is_file())
 
+    def test_sae_bootstrap_is_rust_scoped_and_provider_neutral(self):
+        guide_path = ROOT / "docs/sae-bootstrap.md"
+        crate_path = ROOT / "sae/Cargo.toml"
+        self.assertTrue(guide_path.is_file())
+        self.assertTrue(crate_path.is_file())
+        guide = guide_path.read_text(encoding="utf-8").lower()
+        for term in (
+            "rust entrypoint",
+            "project",
+            "pc",
+            "auto",
+            "preview",
+            "does not grant access",
+            "engram and synapsis are possible adapters",
+            "not yet",
+            "docker mailserver",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, guide)
+        self.assertIn("docs/sae-bootstrap.md", README)
+        workflow = (ROOT / ".github/workflows/standard-checks.yml").read_text(encoding="utf-8")
+        for command in ("cargo test --locked", "cargo fmt", "cargo clippy --locked"):
+            with self.subTest(command=command):
+                self.assertIn(command, workflow)
+
     def test_owner_exclusions_and_neutral_branch_rule_remain_visible(self):
         self.assertIn("ODD", README)
         self.assertIn("Organic-Driven Development", README)

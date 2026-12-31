@@ -1,0 +1,9 @@
+[package]
+name = "sae-bootstrap"
+version = "0.1.0"
+edition = "2024"
+license = "CC-BY-4.0"
+repository = "https://github.com/MethodWhite/agentic-engineering-standard"
+description = "Safe project and PC bootstrap foundation for the Agentic Engineering Standard"
+
+[dependencies]
