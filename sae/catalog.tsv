@@ -52,6 +52,7 @@ engram	memory	provider	SAE-interface	adapter-contract	provider-owned	optional	pr
 synapsis	memory	provider	SAE-interface	adapter-contract	provider-owned	experimental-optional	project-scoped-memory	Optional evolving integration; not the policy or project source of truth
 planning-native	planning	provider	SAE-interface	adapter-contract	provider-owned	provider-owned	project-task-state	Use the current agent/runtime planner and retain state in project records
 planning-external	planning	provider	SAE-interface	adapter-contract	provider-owned	provider-owned	project-task-state	Optional external planner requiring a separate provider review
+forgejo	source-hosting	service-reference	https://forgejo.org/docs/v18.0/admin/installation/	v18.0	GPL-3.0-or-later	candidate-review	local-service-and-persistent-state	Self-hosted Git-forge option; evaluate target-specific install, identity, storage, and network configuration before adoption
 runtime-codex	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	Codex runtime adapter reference
 runtime-opencode	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	OpenCode runtime adapter reference
 runtime-claude-code	runtime	agent-runtime	https://github.com/MethodWhite/agentic-engineering-standard/blob/main/docs/adapters.md	main	CC-BY-4.0	reference-only	user-configured	Claude Code runtime adapter reference

@@ -222,3 +222,46 @@ class CircleCIWorkflowTests(unittest.TestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
+
+class GuidedForgejoAlternativeTests(unittest.TestCase):
+    def test_forgejo_is_a_reviewed_choice_not_an_automatic_install(self):
+        rows = [
+            line.split("\t")
+            for line in (ROOT / "sae/catalog.tsv").read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("id\t")
+        ]
+        matches = [row for row in rows if row[0] == "forgejo"]
+        self.assertEqual(len(matches), 1)
+        row = matches[0]
+        self.assertEqual(row[1:3], ["source-hosting", "service-reference"])
+        self.assertEqual(row[4], "v18.0")
+        self.assertEqual(row[5], "GPL-3.0-or-later")
+        self.assertEqual(row[6], "candidate-review")
+        guide = (ROOT / "docs/sae-roadmap.md").read_text(encoding="utf-8").lower()
+        self.assertIn("forgejo is a self-hosted git-forge option", guide)
+        self.assertIn("must stay opt-in", guide)
+        self.assertIn("circleci remains a separate ci choice", guide)
+
+    def test_guided_integrations_are_provider_neutral_and_keep_credentials_out_of_repo(self):
+        guide = (ROOT / "docs/sae-roadmap.md").read_text(encoding="utf-8").lower()
+        for phrase in (
+            "provider-neutral integration layer",
+            "github, gitlab, forgejo, and bitbucket",
+            "circleci",
+            "credential store",
+            "no token in repository files, prompts, or logs",
+            "git hosting and continuous integration are separate choices",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, guide)
+
+    def test_sae_generates_only_the_workflow_for_the_selected_ci_provider(self):
+        guide = (ROOT / "docs/sae-roadmap.md").read_text(encoding="utf-8").lower()
+        for phrase in (
+            "ci provider is selected per project",
+            "generate only the workflow for the selected provider",
+            "circleci is selected for the standard repository only",
+            "do not create github actions here",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, guide)
