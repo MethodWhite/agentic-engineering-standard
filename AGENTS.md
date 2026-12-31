@@ -7,3 +7,5 @@ Mandatory owner constraints: ODD excluded; GitNexus excluded; never put agent/to
 The same core applies across agents. Use a thin native adapter (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, OpenCode instructions/config, etc.) only to point at these rules and describe tool-specific mechanics. Do not fork policy text into inconsistent copies.
 
 For live server deployment, filesystem layout, Compose/systemd path changes, artifact cleanup, or ownership/permission changes, load the `deployment-operations` profile in `skills/registry.json` and follow `deployment-layout-hygiene`. Inventory active references and preserve state/secrets/rollback before changing paths.
+
+For production releases, verify source → build artifact → running instance identity, fill `templates/release-evidence.json`, and run `python3 scripts/check_release_evidence.py <file>`. Independently inspect the referenced test output, backup, rollback, health, and alert evidence; validator PASS is structural only. Never report “fixed/deployed” based solely on source changes, build completion, mutable tags, or an agent summary.

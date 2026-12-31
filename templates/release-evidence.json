@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "risk": "production",
+  "project": "replace-with-project-key",
+  "services": ["web"],
+  "source": {
+    "revision": "replace-with-commit-or-tree-sha256",
+    "worktree_clean": true,
+    "path": "replace-with-repository-or-source-path"
+  },
+  "artifacts": [
+    {
+      "service": "web",
+      "reference": "replace-with-immutable-image-or-release-reference",
+      "digest": "sha256:replace-with-digest",
+      "source_revision": "replace-with-same-source-identity"
+    }
+  ],
+  "runtime": [
+    {
+      "service": "web",
+      "instance": "replace-with-host-and-container-or-instance-id",
+      "artifact_digest": "sha256:replace-with-same-artifact-digest",
+      "source_revision": "replace-with-same-source-identity",
+      "health": "healthy",
+      "observed_at": "replace-with-UTC-timestamp"
+    }
+  ],
+  "validation": {
+    "regression": "pass",
+    "smoke": "pass",
+    "evidence": [
+      "replace-with-exact-test-command-and-result",
+      "replace-with-exact-runtime-probe-and-result"
+    ]
+  },
+  "backup": {
+    "reference": "replace-with-snapshot-id-or-not-applicable-reason",
+    "integrity": "verified",
+    "restore_drill": "not_required",
+    "restore_rationale": "replace-with-why-a-restore-drill-is-not-required"
+  },
+  "rollback": {
+    "artifact_digest": "sha256:replace-with-previous-known-good-digest",
+    "verified": true,
+    "command_reference": "replace-with-reviewed-command-or-runbook"
+  },
+  "alerting": {
+    "in_scope": true,
+    "failure_path": "pass",
+    "recovery_path": "pass",
+    "duplicate_suppression": "pass",
+    "evidence": ["replace-with-safe-test-or-observed-window"]
+  }
+}

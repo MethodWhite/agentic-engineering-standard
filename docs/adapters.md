@@ -27,6 +27,8 @@ A pointer alone is insufficient: each agent must load the policy content itself.
 
 Global adapter changes take effect only in sessions that load/reload them; start a fresh session after installing/updating an adapter and verify which instruction files the agent loaded.
 
+For production work, every adapter should direct the agent to the same tool-neutral release gate: create/fill `templates/release-evidence.json`, run `python3 scripts/check_release_evidence.py <file>`, and independently inspect runtime evidence. The checker uses only the Python standard library so Codex, OpenCode, Claude Code, CI, or a human operator can run it; vendor adapters must not replace the canonical gate with a weaker success claim. If a runtime cannot run Python, validate the same manifest fields manually and record why the checker was unavailable.
+
 ## User-facing closeout and learnings
 
 Agents should answer in the user's language and, when a task yields durable learning, end with a numbered learnings section (`Key Learnings` in English, `Aprendizajes clave` in Spanish, or a natural equivalent). Keep it short and evidence-based; omit it when there is genuinely nothing durable to capture. If passive memory capture is available, invoke it separately and report failures honestly—the visible section and persistent memory are distinct outputs.

@@ -18,11 +18,15 @@ Security is continuous and risk-based. A green scanner is evidence about that sc
 
 ## Before merge/release
 
-Use applicable checks: unit/integration tests, SAST, dependency/SCA and license review, secret scanning, IaC/container checks, DAST only in authorized environments, SBOM/provenance where useful, human review for high-impact changes. Resolve or explicitly accept findings with owner and rationale; document scanner coverage and exceptions.
+Use applicable checks: unit/integration tests, SAST, dependency/SCA and license review, secret scanning, IaC/container checks, DAST only in authorized environments, SBOM/provenance where useful, human review for high-impact changes. Resolve or explicitly accept findings with owner and rationale; document scanner coverage and exceptions. Do not bury advisories printed during a build: triage critical/high findings before production, confirm whether the vulnerable package ships or is reachable, and either fix it or record a time-bounded owner-approved risk acceptance. Do not blindly force-upgrade dependencies as an incident shortcut.
 
 ## Incident/failure review
 
 After a material defect, security finding, failed deploy or rollback: preserve evidence, determine root cause, assess exploitability/data impact, contain safely, add regression tests and guardrails, update runbook/spec, and record lessons without leaking secrets. Do not delete evidence or blame individuals.
+
+For production incidents, distinguish **source correctness**, **built-artifact correctness**, and **running-runtime correctness**. Capture the source/artifact/runtime identity chain and affected tenant/service boundaries. For alert incidents, include false-positive classification, recipient isolation, cooldown/deduplication, and a recovery-path test. A green health endpoint does not prove that alerts are quiet, routed correctly, or able to detect the next real failure.
+
+Use [the incident review template](../templates/incident-review.md) to turn each material failure into a specific preventive test/gate, an owner, and a verification date. This is a blameless process review, not a certification or a substitute for preserving evidence.
 
 ## References
 

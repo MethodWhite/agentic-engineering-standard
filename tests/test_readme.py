@@ -25,6 +25,9 @@ class ReadmeTests(unittest.TestCase):
             "docs/adapters.md",
             "docs/not-our-workflow.md",
             "skills/registry.json",
+            "templates/release-evidence.json",
+            "scripts/check_release_evidence.py",
+            "templates/incident-review.md",
         ):
             with self.subTest(path=path):
                 self.assertIn(f"({path})", README)
@@ -36,6 +39,15 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("GitNexus", README)
         self.assertIn("feature/<slug>", README)
         self.assertIn("never prefix", README.lower())
+
+    def test_production_release_gate_requires_runtime_identity_and_portable_check(self):
+        workflow = (ROOT / "docs/workflow.md").read_text(encoding="utf-8")
+        adapters = (ROOT / "docs/adapters.md").read_text(encoding="utf-8")
+        entrypoint = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Production artifact and runtime parity", workflow)
+        self.assertIn("naturally scheduled check", workflow)
+        self.assertIn("python3 scripts/check_release_evidence.py", adapters)
+        self.assertIn("running instance identity", entrypoint)
 
 
 if __name__ == "__main__":

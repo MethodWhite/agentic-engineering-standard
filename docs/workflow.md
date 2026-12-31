@@ -35,6 +35,29 @@ Use TDD when practical: add a test that fails for the intended reason, implement
 
 Run focused tests, then relevant full suite/build/lint/type/security/dependency checks. Verify migrations, backward compatibility and generated artifacts. Report commands and exact results, including exclusions and environment caveats. Never weaken tests or claim unrun checks passed.
 
+### Production artifact and runtime parity
+
+For every production change, verify the **running artifact**, not only the source checkout or successful build:
+
+1. Record the source commit. If the source is not a Git checkout, record a deterministic source-tree SHA-256 and the exact path; if the tree is dirty, also record a diff/patch SHA-256. Never invent a commit or treat an untracked live directory as a reproducible source revision.
+2. Build an immutable/tagged candidate and record its digest plus the source identity embedded in the build (for example, OCI labels or a build-info endpoint/file).
+3. After rollout, query each changed service/container and confirm the running digest and source identity match that candidate. Check health and a real user-facing/readiness path; a mutable tag, container `running`, or source-file inspection alone is not evidence of deployed code.
+4. Preserve the prior artifact and exact rollback command. Verify rollback prerequisites before release; do not run broad prune or volume cleanup.
+5. Capture exact commands, outputs, timestamps, affected/excluded services, and evidence references in `templates/release-evidence.json`. Run `python3 scripts/check_release_evidence.py <file>`. The validator checks completeness and identity consistency only; a human/agent must independently inspect the evidence and live runtime.
+
+If artifact identity cannot be established, do not call the change deployed or fixed. For an emergency hotfix, make the source reproducible first (commit or deterministic tree+diff hashes), create a fresh backup appropriate to the blast radius, and document the narrowly scoped authorization and post-deploy review. This is not permission to bypass CI or other owner gates.
+
+### Monitoring and notification changes
+
+When a defect involves health checks, alerting, mail routing, retries, or noise, acceptance includes the **signal lifecycle**, not just a green process:
+
+- Reproduce the failure with a safe fixture and test its classification (including programmer/configuration errors versus expected dependency outages).
+- Verify the alert destination/tenant boundary, content, cooldown/deduplication, and no duplicate send on repeated identical failures. Use a fake outbox/test mailbox; do not generate production test mail unless explicitly authorized.
+- Exercise recovery/acknowledgment and prove the failure state clears without repeated “recovery” mail.
+- After production rollout, run an immediate health probe and observe at least one naturally scheduled check. For a recurring-alert fix, observe for at least one full alert cooldown or state the shorter evidence window and keep the iteration open until the cooldown window is covered.
+
+Never mute the alert or lengthen its cooldown as the primary fix for a false positive. Correct the faulty signal and retain actionable, deduplicated notification behavior.
+
 ### Iteration validation gate (including agent skills and workflow changes)
 
 An iteration is not complete merely because files were installed, instructions were written, coverage is green, or an agent says it followed them. Before closing a change that introduces or changes a skill, adapter, workflow, automation, or CI path:

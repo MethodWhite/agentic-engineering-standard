@@ -14,6 +14,7 @@ Every agent must load the global rules at the start of each task, choose the sma
 - **Bound agent authority**: least privilege, explicit scope, traceable evidence and human gates for high-impact or irreversible actions.
 - **Use neutral Git branches** such as `feature/<slug>`, `fix/<slug>`, `secure/<slug>`, `docs/<slug>`, `chore/<slug>` and `release/<version>`. Never prefix branches with a tool or agent name (`codex/`, `opencode/`, etc.).
 - **Organize deployment files deliberately**: use the `deployment-operations` profile for live server path/layout/cleanup work; inventory service references and keep source, secrets, durable state, backups, and runtime artifacts separate.
+- **Prove the deployed artifact is the one you tested**: for production, record source identity, artifact digest, observed runtime digest/health, backup, rollback, and alert-path evidence in `templates/release-evidence.json`; validate its structure with `python3 scripts/check_release_evidence.py <file>`.
 - **Exclude ODD** (Organic-Driven Development) by owner preference because it has harmed rather than improved this workflow, and **exclude GitNexus**.
 - **Do not declare an iteration complete without validation** of the changed path: load, exercise, observe and verify it; report exact evidence and gaps.
 
@@ -48,6 +49,8 @@ Security applies to both the AI-assisted engineering environment (agents, skills
 - [Cross-agent adapters and task-start bootstrap](docs/adapters.md)
 - [Branch policy](docs/git-branches.md) · [excluded practices](docs/not-our-workflow.md)
 - [RCTF task template](templates/RCTF-task.md) · [skill readiness registry](skills/registry.json)
+- [Production release evidence template](templates/release-evidence.json) · [release evidence validator](scripts/check_release_evidence.py)
+- [Blameless incident review template](templates/incident-review.md)
 - [Research sources](SOURCES.md)
 
 This is a living workflow standard, not a claim of certification or universal adoption. Projects adopt it proportionately. Publishing the standard does not automatically install tools or modify other projects; each runtime and project must load and validate its adapter.
