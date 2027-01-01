@@ -590,15 +590,20 @@ fn render_catalog(entries: &[CatalogEntry]) -> String {
     output
 }
 
-fn setup_targets(plan: &Plan) -> Result<Vec<SetupTarget>, String> {
-    let manifest = render_manifest(plan).into_bytes();
-    match plan.scope {
-        Scope::Project => Ok(vec![
+trait SetupAdapter {
+    fn build_targets(&self, plan: &Plan) -> Vec<SetupTarget>;
+}
+
+struct ProjectSetupAdapter;
+
+impl SetupAdapter for ProjectSetupAdapter {
+    fn build_targets(&self, plan: &Plan) -> Vec<SetupTarget> {
+        vec![
             SetupTarget {
                 base: TargetBase::Sae,
                 path: "project.toml",
                 display_path: ".sae/project.toml",
-                contents: manifest,
+                contents: render_manifest(plan).into_bytes(),
             },
             SetupTarget {
                 base: TargetBase::Root,
@@ -606,13 +611,27 @@ fn setup_targets(plan: &Plan) -> Result<Vec<SetupTarget>, String> {
                 display_path: "AGENTS.md",
                 contents: render_project_instructions().as_bytes().to_vec(),
             },
-        ]),
-        Scope::Pc => Ok(vec![SetupTarget {
+        ]
+    }
+}
+
+struct PcSetupAdapter;
+
+impl SetupAdapter for PcSetupAdapter {
+    fn build_targets(&self, plan: &Plan) -> Vec<SetupTarget> {
+        vec![SetupTarget {
             base: TargetBase::Sae,
             path: "pc.toml",
             display_path: ".sae/pc.toml",
-            contents: manifest,
-        }]),
+            contents: render_manifest(plan).into_bytes(),
+        }]
+    }
+}
+
+fn setup_targets(plan: &Plan) -> Result<Vec<SetupTarget>, String> {
+    match plan.scope {
+        Scope::Project => Ok(ProjectSetupAdapter.build_targets(plan)),
+        Scope::Pc => Ok(PcSetupAdapter.build_targets(plan)),
         Scope::Auto => Err("Resolve scope before building setup targets".to_string()),
     }
 }
@@ -836,6 +855,30 @@ mod tests {
         assert!(output.contains("engram\tmemory\tprovider"));
         assert!(output.contains("synapsis\tmemory\tprovider"));
         assert!(output.contains("review-before-adoption\tserver-specific"));
+    }
+
+    #[test]
+    fn setup_adapters_keep_project_and_pc_targets_separate() {
+        let root = temp_dir();
+        let project = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+        let project_targets = setup_targets(&project).unwrap();
+        assert_eq!(
+            project_targets
+                .iter()
+                .map(|target| target.display_path)
+                .collect::<Vec<_>>(),
+            vec![".sae/project.toml", "AGENTS.md"]
+        );
+        assert!(
+            String::from_utf8_lossy(&project_targets[0].contents).contains("scope = \"project\"")
+        );
+
+        let pc = build_plan(Scope::Pc, &root, &[]).unwrap();
+        let pc_targets = setup_targets(&pc).unwrap();
+        assert_eq!(pc_targets.len(), 1);
+        assert_eq!(pc_targets[0].display_path, ".sae/pc.toml");
+        assert!(String::from_utf8_lossy(&pc_targets[0].contents).contains("scope = \"pc\""));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
