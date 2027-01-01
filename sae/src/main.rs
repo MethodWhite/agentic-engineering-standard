@@ -551,6 +551,58 @@ fn render_catalog(entries: &[CatalogEntry]) -> String {
     output
 }
 
+fn render_plan(plan: &Plan, catalog: &[CatalogEntry]) -> String {
+    let detected = if plan.detected_signals.is_empty() {
+        "none".to_string()
+    } else {
+        plan.detected_signals.join(", ")
+    };
+    let profiles = if plan.profiles.is_empty() {
+        "none selected".to_string()
+    } else {
+        plan.profiles.join(", ")
+    };
+    let mut output = format!(
+        "SAE setup plan (read-only preview unless --apply is set)\nscope: {}\nroot: {}\ndetected: {}\nprofiles: {}\n",
+        plan.scope.as_str(),
+        plan.root.display(),
+        detected,
+        profiles
+    );
+    match plan.scope {
+        Scope::Project => {
+            output.push_str("target: create .sae/project.toml only when absent\n");
+            output.push_str("target: create AGENTS.md only when absent\n");
+        }
+        Scope::Pc => output.push_str("target: create .sae/pc.toml only when absent\n"),
+        Scope::Auto => output.push_str("target: unresolved auto scope cannot be applied\n"),
+    }
+    output.push_str(
+        "preservation: exact generated files are no-ops; changed, non-regular, or symlinked targets are refused and preserved\n",
+    );
+    output.push_str(
+        "failure: file-write errors preserve affected paths for inspection instead of automatic deletion\n",
+    );
+    for profile in &plan.profiles {
+        let entry = catalog
+            .iter()
+            .find(|entry| entry.id == *profile)
+            .expect("validated profile");
+        output.push_str(&format!(
+            "choice: {} [{} / {}] {} | source={}@{} | license={} | permissions={}\n",
+            entry.id,
+            entry.category,
+            entry.kind,
+            entry.status,
+            entry.source,
+            entry.revision,
+            entry.license,
+            entry.permissions
+        ));
+    }
+    output
+}
+
 fn print_catalog() -> Result<(), String> {
     use std::io::Write;
     let output = render_catalog(&load_catalog()?);
@@ -619,46 +671,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
     }
 
     let plan = build_plan(scope, &root, &profiles)?;
-    println!("SAE setup plan (read-only preview unless --apply is set)");
-    println!(
-        "scope: {}\nroot: {}",
-        plan.scope.as_str(),
-        plan.root.display()
-    );
-    println!(
-        "detected: {}",
-        if plan.detected_signals.is_empty() {
-            "none".to_string()
-        } else {
-            plan.detected_signals.join(", ")
-        }
-    );
-    println!(
-        "profiles: {}",
-        if plan.profiles.is_empty() {
-            "none selected".to_string()
-        } else {
-            plan.profiles.join(", ")
-        }
-    );
     let catalog = load_catalog()?;
-    for profile in &plan.profiles {
-        let entry = catalog
-            .iter()
-            .find(|entry| entry.id == *profile)
-            .expect("validated profile");
-        println!(
-            "choice: {} [{} / {}] {} | source={}@{} | license={} | permissions={}",
-            entry.id,
-            entry.category,
-            entry.kind,
-            entry.status,
-            entry.source,
-            entry.revision,
-            entry.license,
-            entry.permissions
-        );
-    }
+    print!("{}", render_plan(&plan, &catalog));
     if apply {
         for path in apply_scaffold(&plan)? {
             println!("created: {}", path.display());
@@ -712,6 +726,35 @@ mod tests {
         assert!(output.contains("engram\tmemory\tprovider"));
         assert!(output.contains("synapsis\tmemory\tprovider"));
         assert!(output.contains("review-before-adoption\tserver-specific"));
+    }
+
+    #[test]
+    fn project_preview_lists_owned_targets_and_preservation_behavior() {
+        let root = temp_dir();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("target: create .sae/project.toml only when absent"));
+        assert!(preview.contains("target: create AGENTS.md only when absent"));
+        assert!(preview.contains("exact generated files are no-ops"));
+        assert!(preview.contains("preserve affected paths for inspection"));
+        assert!(!root.join(".sae").exists());
+        assert!(!root.join("AGENTS.md").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn pc_preview_lists_only_the_pc_manifest_target() {
+        let root = temp_dir();
+        let plan = build_plan(Scope::Pc, &root, &[]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("target: create .sae/pc.toml only when absent"));
+        assert!(!preview.contains("target: create AGENTS.md"));
+        assert!(!root.join(".sae").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
