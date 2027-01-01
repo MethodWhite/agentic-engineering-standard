@@ -46,7 +46,9 @@ The current library defaults to eight planning iterations, forty executed action
 - the iteration or action budget is exhausted;
 - scope resolution or risk assessment fails.
 
-The caller receives a structured `RunReport` with status, resolved scope, risk assessment, modes used, iteration/action counts, and evidence references. It should persist the report in the existing task record and redact provider errors before display if they may include sensitive data. This synchronous core cannot interrupt a provider call that is already blocked. Providers must enforce their own per-call timeout, model/token/cost budget, delegation budget, cancellation and safe retry behavior.
+The caller receives a structured `RunReport` with status, resolved scope, risk assessment, modes used, iteration/action counts, and evidence references. It should persist the report in the existing task record and redact provider errors before display if they may include sensitive data. Every provider operation receives a `ProviderCallContext` with a monotonic deadline and a shared cooperative `CancellationToken`. The default per-call deadline is 120 seconds and the configured maximum is 900 seconds. The controller checks cancellation before and after each call and rejects late results, preventing later provider calls or actions from proceeding.
+
+This is cooperative deadline handling. The synchronous controller cannot interrupt a provider call that is blocked, and cancellation may arrive while an operation is already in progress. Providers must inspect `should_stop()` or `remaining_time()` during work, enforce their own transport/model timeout, and ensure cancellation does not leave an action in an ambiguous state. Model/token/cost budgets, delegation budgets, and safe retry behavior remain provider responsibilities. A blocked provider may exceed the configured deadline before returning, so this context does not establish a hard wall-clock bound. Failures during scope resolution or risk assessment are returned as `Err` because no report exists yet. Deadline or cancellation failures in planning, execution, and verification return a `RunReport` with `Blocked` status.
 
 ## Provider contract
 
@@ -58,13 +60,14 @@ The caller receives a structured `RunReport` with status, resolved scope, risk a
 4. guarantee that `NeedsApproval` has no side effect;
 5. execute only the supplied action in the supplied scope and mode;
 6. return concise evidence references and state fingerprints;
-7. verify actual outcomes independently from action claims.
+7. verify actual outcomes independently from action claims;
+8. observe the supplied call deadline and cancellation token, return promptly when asked to stop, and avoid retrying or replaying mutating operations unless their state and idempotency are known.
 
 Connectors for Codex, OpenCode, Synapsis, DeepSeek Harness, other agents, memory, planning, and MCP tools remain separate providers or services. Provider choice never implies that every tool available to the host is authorized. Multi-agent delegation must remain bounded, use the standard RCTF contract, and return to one accountable integrator.
 
 ## Current implementation status
 
-The Rust controller and fixture tests cover mode selection, plan escalation, scoped loop calls, authority-ceiling enforcement, idempotency-key requirements, repeated-state stopping, and iteration/action budgets. The current CLI does not yet bind this controller to an LLM or agent runtime, and no real task has been executed through a runtime provider. The autonomy contract is implemented in the library, while end-to-end autonomous work remains **not validated** until a reviewed provider is connected and exercised in a safe project fixture.
+The Rust controller and fixture tests cover mode selection, plan escalation, scoped loop calls, authority-ceiling enforcement, idempotency-key requirements, repeated-state stopping, iteration/action budgets, and cooperative deadline/cancellation propagation. The current CLI does not yet bind this controller to an LLM or agent runtime, and no real task has been executed through a runtime provider. Hard interruption and provider-side budgets remain unimplemented. The autonomy contract is implemented in the library, while end-to-end autonomous work remains **not validated** until a reviewed provider is connected and exercised in a safe project fixture.
 
 ## Security assessment for this controller boundary
 
@@ -79,7 +82,7 @@ The controller is the orchestration layer, not a complete agent deployment. The 
 | ASI05 Unexpected code execution | The core does not spawn commands or run generated code. Providers must sandbox any code or command execution they add. |
 | ASI06 Memory and context poisoning | The core has no persistent memory. Optional memory providers must validate source, freshness, isolation, and untrusted retrieved instructions. |
 | ASI07 Inter-agent communication | No delegation transport is implemented. Any future multi-agent provider must authenticate messages and preserve scope and uncertainty through RCTF handoffs. |
-| ASI08 Cascading failures | Iteration, action, repeat-state, and authority limits exist. Synchronous provider calls cannot be cancelled by this core, so providers need timeouts, token/cost/delegation budgets, cancellation, and safe retry controls. |
+| ASI08 Cascading failures | Iteration, action, repeat-state, and authority limits exist. The core propagates cooperative deadlines/cancellation and rejects late results, but cannot hard-interrupt synchronous calls. Providers still need enforced timeouts, token/cost/delegation budgets, cancellation safety, and safe retry controls. |
 | ASI09 Human-agent trust | `NeedsApproval` stops the loop. Providers must show an exact action and evidence, and prevent approval spoofing or bypass. |
 | ASI10 Rogue agents | No live agents are connected. Providers must persist tamper-resistant action evidence and independently reconcile reported completion. |
 

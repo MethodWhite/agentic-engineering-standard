@@ -1,8 +1,15 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::{Duration, Instant};
 
 const MAX_ITERATIONS: usize = 64;
 const MAX_ACTIONS: usize = 500;
 const MAX_REPEATED_STATES: usize = 5;
+const DEFAULT_PROVIDER_CALL_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_PROVIDER_CALL_TIMEOUT: Duration = Duration::from_secs(900);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TargetScope {
@@ -100,20 +107,81 @@ pub enum Verification {
     },
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancellationToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ProviderCallContext {
+    deadline: Instant,
+    cancellation: CancellationToken,
+}
+
+impl ProviderCallContext {
+    pub fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    pub fn cancellation_token(&self) -> &CancellationToken {
+        &self.cancellation
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
+    }
+
+    pub fn is_expired(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+
+    pub fn should_stop(&self) -> bool {
+        self.is_cancelled() || self.is_expired()
+    }
+
+    pub fn remaining_time(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
+}
+
 pub trait RuntimeProvider {
-    fn resolve_scope(&mut self, requested: TargetScope) -> Result<TargetScope, String> {
+    fn resolve_scope(
+        &mut self,
+        requested: TargetScope,
+        _context: &ProviderCallContext,
+    ) -> Result<TargetScope, String> {
         match requested {
             TargetScope::Auto => Err("Automatic scope requires a runtime resolver".into()),
             explicit => Ok(explicit),
         }
     }
-    fn assess_risk(&mut self, task: &str, scope: TargetScope) -> Result<RiskAssessment, String>;
+    fn assess_risk(
+        &mut self,
+        task: &str,
+        scope: TargetScope,
+        context: &ProviderCallContext,
+    ) -> Result<RiskAssessment, String>;
     fn plan(
         &mut self,
         task: &str,
         scope: TargetScope,
         mode: PlanMode,
         iteration: usize,
+        context: &ProviderCallContext,
     ) -> Result<Vec<Action>, String>;
     fn execute(
         &mut self,
@@ -121,8 +189,15 @@ pub trait RuntimeProvider {
         scope: TargetScope,
         mode: ExecutionMode,
         authority: &ExecutionAuthority,
+        context: &ProviderCallContext,
     ) -> Result<ActionResult, String>;
-    fn verify(&mut self, task: &str, scope: TargetScope, evidence_refs: &[String]) -> Verification;
+    fn verify(
+        &mut self,
+        task: &str,
+        scope: TargetScope,
+        evidence_refs: &[String],
+        context: &ProviderCallContext,
+    ) -> Verification;
 }
 
 #[derive(Clone, Debug)]
@@ -133,6 +208,8 @@ pub struct RunConfig {
     pub max_iterations: usize,
     pub max_actions: usize,
     pub repeated_state_limit: usize,
+    pub provider_call_timeout: Duration,
+    pub cancellation_token: CancellationToken,
 }
 
 impl Default for RunConfig {
@@ -144,6 +221,8 @@ impl Default for RunConfig {
             max_iterations: 8,
             max_actions: 40,
             repeated_state_limit: 2,
+            provider_call_timeout: DEFAULT_PROVIDER_CALL_TIMEOUT,
+            cancellation_token: CancellationToken::new(),
         }
     }
 }
@@ -184,6 +263,14 @@ impl RunConfig {
         {
             return Err(format!(
                 "Configured limits exceed engine ceilings of {MAX_ITERATIONS} iterations, {MAX_ACTIONS} actions, and {MAX_REPEATED_STATES} repeated states"
+            ));
+        }
+        if self.provider_call_timeout.is_zero()
+            || self.provider_call_timeout > MAX_PROVIDER_CALL_TIMEOUT
+        {
+            return Err(format!(
+                "Provider call timeout must be greater than zero and no more than {} seconds",
+                MAX_PROVIDER_CALL_TIMEOUT.as_secs()
             ));
         }
         if self.max_execution_mode >= ExecutionMode::SharedState
@@ -280,20 +367,45 @@ fn validate_action_plan(
     Ok(())
 }
 
+fn invoke_provider<T>(
+    config: &RunConfig,
+    call: impl FnOnce(&ProviderCallContext) -> T,
+) -> Result<T, String> {
+    if config.cancellation_token.is_cancelled() {
+        return Err("Runtime provider run was cancelled before call".into());
+    }
+    let context = ProviderCallContext {
+        deadline: Instant::now() + config.provider_call_timeout,
+        cancellation: config.cancellation_token.clone(),
+    };
+    let result = call(&context);
+    if context.is_cancelled() {
+        return Err("Runtime provider call was cancelled".into());
+    }
+    if context.is_expired() {
+        return Err("Runtime provider call exceeded deadline".into());
+    }
+    Ok(result)
+}
+
 pub fn run_auto<P: RuntimeProvider>(
     provider: &mut P,
     task: &str,
     config: RunConfig,
 ) -> Result<RunReport, String> {
     config.validate()?;
-    let resolved_scope = provider.resolve_scope(config.target_scope)?;
+    let resolved_scope = invoke_provider(&config, |context| {
+        provider.resolve_scope(config.target_scope, context)
+    })??;
     if resolved_scope == TargetScope::Auto {
         return Err("Runtime resolver must choose project or pc for auto scope".into());
     }
     if config.target_scope != TargetScope::Auto && resolved_scope != config.target_scope {
         return Err("Runtime resolver cannot change an explicitly selected scope".into());
     }
-    let mut risk_assessment = provider.assess_risk(task, resolved_scope)?;
+    let mut risk_assessment = invoke_provider(&config, |context| {
+        provider.assess_risk(task, resolved_scope, context)
+    })??;
     if risk_assessment.uncertain && risk_assessment.tier < RiskTier::High {
         risk_assessment.tier = RiskTier::High;
     }
@@ -311,9 +423,14 @@ pub fn run_auto<P: RuntimeProvider>(
     for iteration in 1..=config.max_iterations {
         report.iterations = iteration;
         report.plan_modes.push(plan_mode);
-        let actions = match provider.plan(task, resolved_scope, plan_mode, iteration) {
-            Ok(actions) => actions,
+        let actions = match invoke_provider(&config, |context| {
+            provider.plan(task, resolved_scope, plan_mode, iteration, context)
+        }) {
             Err(reason) => {
+                report.status = RunStatus::Blocked(reason);
+                return Ok(report);
+            }
+            Ok(Err(reason)) => {
                 if repeated(
                     &format!("plan-error:{reason}"),
                     &mut repeated_states,
@@ -326,6 +443,7 @@ pub fn run_auto<P: RuntimeProvider>(
                 plan_mode = PlanMode::Thorough;
                 continue;
             }
+            Ok(Ok(actions)) => actions,
         };
         if actions.is_empty() {
             if repeated(
@@ -356,15 +474,27 @@ pub fn run_auto<P: RuntimeProvider>(
 
             report.execution_modes.push(action.required_mode);
             report.actions_executed += 1;
-            match provider.execute(&action, resolved_scope, action.required_mode, &authority) {
-                Ok(ActionResult::Progress { evidence_ref, .. }) => {
+            match invoke_provider(&config, |context| {
+                provider.execute(
+                    &action,
+                    resolved_scope,
+                    action.required_mode,
+                    &authority,
+                    context,
+                )
+            }) {
+                Err(reason) => {
+                    report.status = RunStatus::Blocked(reason);
+                    return Ok(report);
+                }
+                Ok(Ok(ActionResult::Progress { evidence_ref, .. })) => {
                     if !evidence_ref.trim().is_empty() {
                         report.evidence_refs.push(evidence_ref);
                     }
                 }
-                Ok(ActionResult::NoProgress {
+                Ok(Ok(ActionResult::NoProgress {
                     state_fingerprint, ..
-                }) => {
+                })) => {
                     if repeated(
                         &state_fingerprint,
                         &mut repeated_states,
@@ -377,7 +507,7 @@ pub fn run_auto<P: RuntimeProvider>(
                     replan = true;
                     break;
                 }
-                Ok(ActionResult::RequestReplan { reason }) => {
+                Ok(Ok(ActionResult::RequestReplan { reason })) => {
                     if repeated(
                         &format!("replan:{reason}"),
                         &mut repeated_states,
@@ -390,21 +520,21 @@ pub fn run_auto<P: RuntimeProvider>(
                     replan = true;
                     break;
                 }
-                Ok(ActionResult::NeedsApproval { reason }) => {
+                Ok(Ok(ActionResult::NeedsApproval { reason })) => {
                     report.status =
                         RunStatus::Blocked(format!("Human approval required: {reason}"));
                     return Ok(report);
                 }
-                Ok(ActionResult::Complete {
+                Ok(Ok(ActionResult::Complete {
                     state_fingerprint: _,
                     evidence_ref,
-                }) => {
+                })) => {
                     if !evidence_ref.trim().is_empty() {
                         report.evidence_refs.push(evidence_ref);
                     }
                     break;
                 }
-                Err(reason) => {
+                Ok(Err(reason)) => {
                     report.status =
                         RunStatus::Blocked(format!("Execution provider failed: {reason}"));
                     return Ok(report);
@@ -415,7 +545,16 @@ pub fn run_auto<P: RuntimeProvider>(
             continue;
         }
 
-        match provider.verify(task, resolved_scope, &report.evidence_refs) {
+        let verification = match invoke_provider(&config, |context| {
+            provider.verify(task, resolved_scope, &report.evidence_refs, context)
+        }) {
+            Ok(verification) => verification,
+            Err(reason) => {
+                report.status = RunStatus::Blocked(reason);
+                return Ok(report);
+            }
+        };
+        match verification {
             Verification::Satisfied => {
                 report.status = RunStatus::Complete;
                 return Ok(report);
@@ -459,10 +598,16 @@ mod tests {
         plan_modes: Vec<PlanMode>,
         execution_modes: Vec<ExecutionMode>,
         authority_refs: Vec<Option<String>>,
+        cancel_after_plan: Option<CancellationToken>,
+        risk_delay: Duration,
     }
 
     impl RuntimeProvider for FakeRuntime {
-        fn resolve_scope(&mut self, requested: TargetScope) -> Result<TargetScope, String> {
+        fn resolve_scope(
+            &mut self,
+            requested: TargetScope,
+            _context: &ProviderCallContext,
+        ) -> Result<TargetScope, String> {
             self.resolved_scope
                 .or_else(|| (requested != TargetScope::Auto).then_some(requested))
                 .ok_or("fixture needs an automatic scope".into())
@@ -472,7 +617,10 @@ mod tests {
             &mut self,
             _task: &str,
             _scope: TargetScope,
+            context: &ProviderCallContext,
         ) -> Result<RiskAssessment, String> {
+            assert!(!context.should_stop());
+            std::thread::sleep(self.risk_delay);
             Ok(RiskAssessment {
                 tier: self.assessed_risk,
                 evidence_ref: "test:risk".into(),
@@ -486,10 +634,15 @@ mod tests {
             scope: TargetScope,
             mode: PlanMode,
             _iteration: usize,
+            _context: &ProviderCallContext,
         ) -> Result<Vec<Action>, String> {
             self.scopes_seen.push(scope);
             self.plan_modes.push(mode);
-            self.plans.pop_front().unwrap_or_else(|| Ok(vec![]))
+            let result = self.plans.pop_front().unwrap_or_else(|| Ok(vec![]));
+            if let Some(token) = &self.cancel_after_plan {
+                token.cancel();
+            }
+            result
         }
 
         fn execute(
@@ -498,6 +651,7 @@ mod tests {
             scope: TargetScope,
             mode: ExecutionMode,
             authority: &ExecutionAuthority,
+            _context: &ProviderCallContext,
         ) -> Result<ActionResult, String> {
             self.scopes_seen.push(scope);
             self.execution_modes.push(mode);
@@ -516,6 +670,7 @@ mod tests {
             _task: &str,
             scope: TargetScope,
             _evidence_refs: &[String],
+            _context: &ProviderCallContext,
         ) -> Verification {
             self.scopes_seen.push(scope);
             self.verifications
@@ -747,6 +902,68 @@ mod tests {
             ..RunConfig::default()
         };
         assert!(run_auto(&mut FakeRuntime::default(), "fixture task", config).is_err());
+    }
+
+    #[test]
+    fn provider_timeout_must_be_within_the_supported_range() {
+        for timeout in [
+            Duration::ZERO,
+            MAX_PROVIDER_CALL_TIMEOUT + Duration::from_secs(1),
+        ] {
+            let config = RunConfig {
+                provider_call_timeout: timeout,
+                ..RunConfig::default()
+            };
+            assert!(run_auto(&mut FakeRuntime::default(), "fixture task", config).is_err());
+        }
+    }
+
+    #[test]
+    fn pre_cancelled_run_does_not_call_provider() {
+        let token = CancellationToken::new();
+        token.cancel();
+        let config = RunConfig {
+            cancellation_token: token,
+            ..RunConfig::default()
+        };
+        let error = run_auto(&mut FakeRuntime::default(), "fixture task", config).unwrap_err();
+        assert_eq!(error, "Runtime provider run was cancelled before call");
+    }
+
+    #[test]
+    fn cancellation_after_plan_prevents_execution() {
+        let token = CancellationToken::new();
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![action("edit", ExecutionMode::LocalReversible)])].into(),
+            cancel_after_plan: Some(token.clone()),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            cancellation_token: token,
+            ..RunConfig::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap();
+        assert_eq!(
+            report.status,
+            RunStatus::Blocked("Runtime provider call was cancelled".into())
+        );
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn late_provider_return_is_rejected_and_stops_the_run() {
+        let mut runtime = FakeRuntime {
+            risk_delay: Duration::from_millis(10),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            provider_call_timeout: Duration::from_millis(1),
+            ..RunConfig::default()
+        };
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap_err();
+        assert_eq!(report, "Runtime provider call exceeded deadline");
+        assert!(runtime.plan_modes.is_empty());
     }
 
     #[test]
