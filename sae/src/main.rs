@@ -551,6 +551,35 @@ fn render_catalog(entries: &[CatalogEntry]) -> String {
     output
 }
 
+fn preview_file_status(dir: &Dir, path: &Path, expected: &[u8]) -> String {
+    match existing_exact_file(dir, path, expected) {
+        Ok(true) => "already matches, no change".to_string(),
+        Ok(false) => "would create".to_string(),
+        Err(error) if error.starts_with("Refusing to") => "conflict, apply will refuse".to_string(),
+        Err(_) => "cannot safely inspect, apply will stop".to_string(),
+    }
+}
+
+fn preview_manifest_status(plan: &Plan, filename: &str) -> String {
+    match plan.root_dir.symlink_metadata(".sae") {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            "would create with .sae directory".to_string()
+        }
+        Err(_) => "cannot safely inspect .sae, apply will stop".to_string(),
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            "conflict, apply will refuse unsafe .sae path".to_string()
+        }
+        Ok(_) => match plan.root_dir.open_dir_nofollow(".sae") {
+            Ok(sae_dir) => preview_file_status(
+                &sae_dir,
+                Path::new(filename),
+                render_manifest(plan).as_bytes(),
+            ),
+            Err(_) => "cannot safely inspect .sae, apply will stop".to_string(),
+        },
+    }
+}
+
 fn render_plan(plan: &Plan, catalog: &[CatalogEntry]) -> String {
     let detected = if plan.detected_signals.is_empty() {
         "none".to_string()
@@ -573,10 +602,29 @@ fn render_plan(plan: &Plan, catalog: &[CatalogEntry]) -> String {
         Scope::Project => {
             output.push_str("target: create .sae/project.toml only when absent\n");
             output.push_str("target: create AGENTS.md only when absent\n");
+            output.push_str(&format!(
+                "preview: .sae/project.toml -> {}\n",
+                preview_manifest_status(plan, "project.toml")
+            ));
+            output.push_str(&format!(
+                "preview: AGENTS.md -> {}\n",
+                preview_file_status(
+                    &plan.root_dir,
+                    Path::new("AGENTS.md"),
+                    render_project_instructions().as_bytes()
+                )
+            ));
         }
-        Scope::Pc => output.push_str("target: create .sae/pc.toml only when absent\n"),
+        Scope::Pc => {
+            output.push_str("target: create .sae/pc.toml only when absent\n");
+            output.push_str(&format!(
+                "preview: .sae/pc.toml -> {}\n",
+                preview_manifest_status(plan, "pc.toml")
+            ));
+        }
         Scope::Auto => output.push_str("target: unresolved auto scope cannot be applied\n"),
     }
+    output.push_str("state: snapshot only; apply rechecks every filesystem target\n");
     output.push_str(
         "preservation: exact generated files are no-ops; changed, non-regular, or symlinked targets are refused and preserved\n",
     );
@@ -737,6 +785,8 @@ mod tests {
 
         assert!(preview.contains("target: create .sae/project.toml only when absent"));
         assert!(preview.contains("target: create AGENTS.md only when absent"));
+        assert!(preview.contains("preview: .sae/project.toml -> would create"));
+        assert!(preview.contains("preview: AGENTS.md -> would create"));
         assert!(preview.contains("exact generated files are no-ops"));
         assert!(preview.contains("preserve affected paths for inspection"));
         assert!(!root.join(".sae").exists());
@@ -752,9 +802,68 @@ mod tests {
         let preview = render_plan(&plan, &load_catalog().unwrap());
 
         assert!(preview.contains("target: create .sae/pc.toml only when absent"));
+        assert!(preview.contains("preview: .sae/pc.toml -> would create"));
         assert!(!preview.contains("target: create AGENTS.md"));
         assert!(!root.join(".sae").exists());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_preview_reports_exact_existing_files_as_noops() {
+        let root = temp_dir();
+        let initial_plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+        apply_scaffold(&initial_plan).unwrap();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("preview: .sae/project.toml -> already matches, no change"));
+        assert!(preview.contains("preview: AGENTS.md -> already matches, no change"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_preview_reports_user_owned_conflicts_without_changing_them() {
+        let root = temp_dir();
+        let user_instructions = "# User-owned instructions\n";
+        fs::write(root.join("AGENTS.md"), user_instructions).unwrap();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("preview: AGENTS.md -> conflict, apply will refuse"));
+        assert_eq!(
+            fs::read_to_string(root.join("AGENTS.md")).unwrap(),
+            user_instructions
+        );
+        assert!(!root.join(".sae").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pc_preview_reports_sae_symlink_conflict_without_touching_its_target() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let outside = temp_dir();
+        let outside_manifest = outside.join("pc.toml");
+        fs::write(&outside_manifest, "user-owned file\n").unwrap();
+        symlink(&outside, root.join(".sae")).unwrap();
+        let plan = build_plan(Scope::Pc, &root, &[]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(
+            preview
+                .contains("preview: .sae/pc.toml -> conflict, apply will refuse unsafe .sae path")
+        );
+        assert_eq!(
+            fs::read_to_string(outside_manifest).unwrap(),
+            "user-owned file\n"
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
     }
 
     #[test]
