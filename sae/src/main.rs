@@ -659,7 +659,7 @@ fn render_plan(plan: &Plan, catalog: &[CatalogEntry]) -> String {
         Scope::Auto => output.push_str("target: unresolved auto scope cannot be applied\n"),
     }
     if target_statuses.is_empty() || target_statuses.iter().any(|status| status.blocks_apply) {
-        output.push_str("overall: blocked; apply will not create any targets\n");
+        output.push_str("overall: blocked in this snapshot; resolve targets and rerun preview\n");
     } else {
         output.push_str(
             "overall: applicable snapshot; apply will preserve matching targets and create only missing ones\n",
@@ -875,7 +875,7 @@ mod tests {
         let preview = render_plan(&plan, &load_catalog().unwrap());
 
         assert!(preview.contains("preview: AGENTS.md -> conflict, apply will refuse"));
-        assert!(preview.contains("overall: blocked; apply will not create any targets"));
+        assert!(preview.contains("overall: blocked in this snapshot"));
         assert_eq!(
             fs::read_to_string(root.join("AGENTS.md")).unwrap(),
             user_instructions
@@ -897,7 +897,7 @@ mod tests {
 
         assert!(preview.contains("preview: .sae/project.toml -> conflict, apply will refuse"));
         assert!(preview.contains("preview: AGENTS.md -> would create"));
-        assert!(preview.contains("overall: blocked; apply will not create any targets"));
+        assert!(preview.contains("overall: blocked in this snapshot"));
         assert!(!root.join("AGENTS.md").exists());
         assert_eq!(
             fs::read_to_string(sae_dir.join("project.toml")).unwrap(),
