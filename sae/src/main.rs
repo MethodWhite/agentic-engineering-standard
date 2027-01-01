@@ -32,6 +32,48 @@ struct Plan {
     profiles: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TargetBase {
+    Root,
+    Sae,
+}
+
+struct SetupTarget {
+    base: TargetBase,
+    path: &'static str,
+    display_path: &'static str,
+    contents: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TargetStatus {
+    Missing,
+    MissingSaeDirectory,
+    Exact,
+    Conflict,
+    Unavailable,
+}
+
+impl TargetStatus {
+    fn blocks_apply(self) -> bool {
+        matches!(self, Self::Conflict | Self::Unavailable)
+    }
+
+    fn needs_creation(self) -> bool {
+        matches!(self, Self::Missing | Self::MissingSaeDirectory)
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::Missing => "would create",
+            Self::MissingSaeDirectory => "would create with .sae directory",
+            Self::Exact => "already matches, no change",
+            Self::Conflict => "conflict, apply will refuse",
+            Self::Unavailable => "cannot safely inspect, apply will stop",
+        }
+    }
+}
+
 #[derive(Debug)]
 struct CatalogEntry {
     id: String,
@@ -291,24 +333,27 @@ fn apply_scaffold_with_writer<F>(plan: &Plan, mut write_file: F) -> Result<Vec<P
 where
     F: FnMut(&Dir, &Path, &[u8]) -> Result<(), String>,
 {
-    let (manifest_name, instruction_path) = match plan.scope {
-        Scope::Project => ("project.toml", Some(PathBuf::from("AGENTS.md"))),
-        Scope::Pc => ("pc.toml", None),
-        Scope::Auto => return Err("Resolve scope before applying a plan".to_string()),
-    };
+    let targets = setup_targets(plan)?;
     let root_dir = &plan.root_dir;
     ensure_root_directory_binding(&plan.root, root_dir)?;
-    let instructions_exist = if let Some(path) = instruction_path.as_deref() {
-        existing_exact_file(root_dir, path, render_project_instructions().as_bytes())?
-    } else {
-        false
-    };
-    let (sae_dir, created_sae_dir) = ensure_sae_directory(root_dir)?;
-    let manifest_name = Path::new(manifest_name);
-    let manifest = render_manifest(plan);
-    let manifest_exists = existing_exact_file(&sae_dir, manifest_name, manifest.as_bytes())?;
+    let statuses = targets
+        .iter()
+        .map(|target| inspect_target_status(root_dir, target))
+        .collect::<Vec<_>>();
+    if let Some((target, status)) = targets
+        .iter()
+        .zip(&statuses)
+        .find(|(_, status)| status.blocks_apply())
+    {
+        return Err(format!(
+            "Cannot safely apply target {}: {}",
+            target.display_path,
+            status.description()
+        ));
+    }
 
-    if manifest_exists && (instruction_path.is_none() || instructions_exist) {
+    let (sae_dir, created_sae_dir) = ensure_sae_directory(root_dir)?;
+    if statuses.iter().all(|status| *status == TargetStatus::Exact) {
         ensure_root_directory_binding(&plan.root, root_dir)?;
         ensure_sae_directory_binding(root_dir, &sae_dir)?;
         return Ok(Vec::new());
@@ -316,31 +361,25 @@ where
 
     let mut written = Vec::new();
     let mut created_paths = Vec::new();
-    if !manifest_exists {
-        if let Err(error) = write_file(&sae_dir, manifest_name, manifest.as_bytes()) {
+    for (target, status) in targets.iter().zip(statuses) {
+        if !status.needs_creation() {
+            continue;
+        }
+        let target_dir = match target.base {
+            TargetBase::Root => root_dir,
+            TargetBase::Sae => &sae_dir,
+        };
+        let target_path = Path::new(target.path);
+        if let Err(error) = write_file(target_dir, target_path, &target.contents) {
             return Err(describe_preserved_failure(
                 error,
-                Some((true, manifest_name.to_path_buf())),
+                Some((target.base == TargetBase::Sae, target_path.to_path_buf())),
                 &written,
                 created_sae_dir,
             ));
         }
-        written.push((true, manifest_name.to_path_buf()));
-        created_paths.push(plan.root.join(".sae").join(manifest_name));
-    }
-    if let Some(path) = instruction_path
-        && !instructions_exist
-    {
-        if let Err(error) = write_file(root_dir, &path, render_project_instructions().as_bytes()) {
-            return Err(describe_preserved_failure(
-                error,
-                Some((false, path)),
-                &written,
-                created_sae_dir,
-            ));
-        }
-        written.push((false, path));
-        created_paths.push(plan.root.join("AGENTS.md"));
+        written.push((target.base == TargetBase::Sae, target_path.to_path_buf()));
+        created_paths.push(plan.root.join(target.display_path));
     }
     if let Err(error) = ensure_root_directory_binding(&plan.root, root_dir)
         .and_then(|()| ensure_sae_directory_binding(root_dir, &sae_dir))
@@ -551,58 +590,57 @@ fn render_catalog(entries: &[CatalogEntry]) -> String {
     output
 }
 
-struct PreviewTargetStatus {
-    description: &'static str,
-    blocks_apply: bool,
-}
-
-fn preview_file_status(dir: &Dir, path: &Path, expected: &[u8]) -> PreviewTargetStatus {
-    match existing_exact_file(dir, path, expected) {
-        Ok(true) => PreviewTargetStatus {
-            description: "already matches, no change",
-            blocks_apply: false,
-        },
-        Ok(false) => PreviewTargetStatus {
-            description: "would create",
-            blocks_apply: false,
-        },
-        Err(error) if error.starts_with("Refusing to") => PreviewTargetStatus {
-            description: "conflict, apply will refuse",
-            blocks_apply: true,
-        },
-        Err(_) => PreviewTargetStatus {
-            description: "cannot safely inspect, apply will stop",
-            blocks_apply: true,
-        },
+fn setup_targets(plan: &Plan) -> Result<Vec<SetupTarget>, String> {
+    let manifest = render_manifest(plan).into_bytes();
+    match plan.scope {
+        Scope::Project => Ok(vec![
+            SetupTarget {
+                base: TargetBase::Sae,
+                path: "project.toml",
+                display_path: ".sae/project.toml",
+                contents: manifest,
+            },
+            SetupTarget {
+                base: TargetBase::Root,
+                path: "AGENTS.md",
+                display_path: "AGENTS.md",
+                contents: render_project_instructions().as_bytes().to_vec(),
+            },
+        ]),
+        Scope::Pc => Ok(vec![SetupTarget {
+            base: TargetBase::Sae,
+            path: "pc.toml",
+            display_path: ".sae/pc.toml",
+            contents: manifest,
+        }]),
+        Scope::Auto => Err("Resolve scope before building setup targets".to_string()),
     }
 }
 
-fn preview_manifest_status(plan: &Plan, filename: &str) -> PreviewTargetStatus {
-    match plan.root_dir.symlink_metadata(".sae") {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => PreviewTargetStatus {
-            description: "would create with .sae directory",
-            blocks_apply: false,
-        },
-        Err(_) => PreviewTargetStatus {
-            description: "cannot safely inspect .sae, apply will stop",
-            blocks_apply: true,
-        },
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            PreviewTargetStatus {
-                description: "conflict, apply will refuse unsafe .sae path",
-                blocks_apply: true,
-            }
+fn inspect_file_status(dir: &Dir, target: &SetupTarget) -> TargetStatus {
+    match existing_exact_file(dir, Path::new(target.path), &target.contents) {
+        Ok(true) => TargetStatus::Exact,
+        Ok(false) => TargetStatus::Missing,
+        Err(error) if error.starts_with("Refusing to") => TargetStatus::Conflict,
+        Err(_) => TargetStatus::Unavailable,
+    }
+}
+
+fn inspect_target_status(root_dir: &Dir, target: &SetupTarget) -> TargetStatus {
+    if target.base == TargetBase::Root {
+        return inspect_file_status(root_dir, target);
+    }
+    match root_dir.symlink_metadata(".sae") {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            TargetStatus::MissingSaeDirectory
         }
-        Ok(_) => match plan.root_dir.open_dir_nofollow(".sae") {
-            Ok(sae_dir) => preview_file_status(
-                &sae_dir,
-                Path::new(filename),
-                render_manifest(plan).as_bytes(),
-            ),
-            Err(_) => PreviewTargetStatus {
-                description: "cannot safely inspect .sae, apply will stop",
-                blocks_apply: true,
-            },
+        Err(_) => TargetStatus::Unavailable,
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            TargetStatus::Conflict
+        }
+        Ok(_) => match root_dir.open_dir_nofollow(".sae") {
+            Ok(sae_dir) => inspect_file_status(&sae_dir, target),
+            Err(_) => TargetStatus::Unavailable,
         },
     }
 }
@@ -625,40 +663,23 @@ fn render_plan(plan: &Plan, catalog: &[CatalogEntry]) -> String {
         detected,
         profiles
     );
-    let mut target_statuses = Vec::new();
-    match plan.scope {
-        Scope::Project => {
-            output.push_str("target: create .sae/project.toml only when absent\n");
-            output.push_str("target: create AGENTS.md only when absent\n");
-            let manifest_status = preview_manifest_status(plan, "project.toml");
-            output.push_str(&format!(
-                "preview: .sae/project.toml -> {}\n",
-                manifest_status.description
-            ));
-            target_statuses.push(manifest_status);
-            let instructions_status = preview_file_status(
-                &plan.root_dir,
-                Path::new("AGENTS.md"),
-                render_project_instructions().as_bytes(),
-            );
-            output.push_str(&format!(
-                "preview: AGENTS.md -> {}\n",
-                instructions_status.description
-            ));
-            target_statuses.push(instructions_status);
-        }
-        Scope::Pc => {
-            output.push_str("target: create .sae/pc.toml only when absent\n");
-            let manifest_status = preview_manifest_status(plan, "pc.toml");
-            output.push_str(&format!(
-                "preview: .sae/pc.toml -> {}\n",
-                manifest_status.description
-            ));
-            target_statuses.push(manifest_status);
-        }
-        Scope::Auto => output.push_str("target: unresolved auto scope cannot be applied\n"),
+    let targets = setup_targets(plan).expect("build_plan resolves scope before rendering");
+    let target_statuses = targets
+        .iter()
+        .map(|target| inspect_target_status(&plan.root_dir, target))
+        .collect::<Vec<_>>();
+    for (target, status) in targets.iter().zip(&target_statuses) {
+        output.push_str(&format!(
+            "target: create {} only when absent\n",
+            target.display_path
+        ));
+        output.push_str(&format!(
+            "preview: {} -> {}\n",
+            target.display_path,
+            status.description()
+        ));
     }
-    if target_statuses.is_empty() || target_statuses.iter().any(|status| status.blocks_apply) {
+    if target_statuses.is_empty() || target_statuses.iter().any(|status| status.blocks_apply()) {
         output.push_str("overall: blocked in this snapshot; resolve targets and rerun preview\n");
     } else {
         output.push_str(
@@ -898,6 +919,11 @@ mod tests {
         assert!(preview.contains("preview: .sae/project.toml -> conflict, apply will refuse"));
         assert!(preview.contains("preview: AGENTS.md -> would create"));
         assert!(preview.contains("overall: blocked in this snapshot"));
+        assert!(
+            apply_scaffold(&plan)
+                .unwrap_err()
+                .contains("Cannot safely apply target .sae/project.toml: conflict")
+        );
         assert!(!root.join("AGENTS.md").exists());
         assert_eq!(
             fs::read_to_string(sae_dir.join("project.toml")).unwrap(),
@@ -920,10 +946,7 @@ mod tests {
 
         let preview = render_plan(&plan, &load_catalog().unwrap());
 
-        assert!(
-            preview
-                .contains("preview: .sae/pc.toml -> conflict, apply will refuse unsafe .sae path")
-        );
+        assert!(preview.contains("preview: .sae/pc.toml -> conflict, apply will refuse"));
         assert_eq!(
             fs::read_to_string(outside_manifest).unwrap(),
             "user-owned file\n"
@@ -1210,7 +1233,7 @@ mod tests {
         assert!(
             apply_scaffold(&plan)
                 .unwrap_err()
-                .contains("Refusing to follow symlink")
+                .contains("Cannot safely apply target .sae/pc.toml: conflict")
         );
         assert_eq!(
             fs::read_to_string(outside.join("pc.toml")).unwrap(),
