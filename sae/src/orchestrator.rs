@@ -9,6 +9,8 @@ const MAX_ITERATIONS: usize = 64;
 const MAX_ACTIONS: usize = 500;
 const MAX_REPEATED_STATES: usize = 5;
 const MAX_PLAN_RETRIES: usize = 3;
+const DEFAULT_MAX_PROVIDER_CALLS: usize = 64;
+const MAX_PROVIDER_CALLS: usize = 640;
 const DEFAULT_PROVIDER_CALL_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_PROVIDER_CALL_TIMEOUT: Duration = Duration::from_secs(900);
 
@@ -269,6 +271,7 @@ pub struct RunConfig {
     pub cancellation_token: CancellationToken,
     pub provider_error_policy: ProviderErrorPolicy,
     pub max_plan_retries: usize,
+    pub max_provider_calls: usize,
 }
 
 impl Default for RunConfig {
@@ -284,6 +287,7 @@ impl Default for RunConfig {
             cancellation_token: CancellationToken::new(),
             provider_error_policy: ProviderErrorPolicy::Redact,
             max_plan_retries: 1,
+            max_provider_calls: DEFAULT_MAX_PROVIDER_CALLS,
         }
     }
 }
@@ -339,6 +343,11 @@ impl RunConfig {
                 "Configured planning retry limit exceeds the engine ceiling of {MAX_PLAN_RETRIES}"
             ));
         }
+        if self.max_provider_calls == 0 || self.max_provider_calls > MAX_PROVIDER_CALLS {
+            return Err(format!(
+                "Provider call budget must be greater than zero and no more than {MAX_PROVIDER_CALLS}"
+            ));
+        }
         if self.max_execution_mode >= ExecutionMode::SharedState
             && self
                 .authorization_ref
@@ -377,19 +386,25 @@ pub struct RunReport {
     pub status: RunStatus,
     pub iterations: usize,
     pub actions_executed: usize,
+    pub provider_calls: usize,
     pub plan_modes: Vec<PlanMode>,
     pub execution_modes: Vec<ExecutionMode>,
     pub evidence_refs: Vec<String>,
 }
 
 impl RunReport {
-    fn new(resolved_scope: TargetScope, risk_assessment: RiskAssessment) -> Self {
+    fn new(
+        resolved_scope: TargetScope,
+        risk_assessment: RiskAssessment,
+        provider_calls: usize,
+    ) -> Self {
         Self {
             resolved_scope,
             risk_assessment,
             status: RunStatus::IterationLimit,
             iterations: 0,
             actions_executed: 0,
+            provider_calls,
             plan_modes: Vec::new(),
             execution_modes: Vec::new(),
             evidence_refs: Vec::new(),
@@ -442,11 +457,16 @@ fn validate_action_plan(
 
 fn invoke_provider<T>(
     config: &RunConfig,
+    provider_calls: &mut usize,
     call: impl FnOnce(&ProviderCallContext) -> T,
 ) -> Result<T, String> {
     if config.cancellation_token.is_cancelled() {
         return Err("Runtime provider run was cancelled before call".into());
     }
+    if *provider_calls >= config.max_provider_calls {
+        return Err("Provider call budget exhausted".into());
+    }
+    *provider_calls += 1;
     let context = ProviderCallContext {
         deadline: Instant::now() + config.provider_call_timeout,
         cancellation: config.cancellation_token.clone(),
@@ -467,7 +487,8 @@ pub fn run_auto<P: RuntimeProvider>(
     config: RunConfig,
 ) -> Result<RunReport, String> {
     config.validate()?;
-    let resolved_scope = match invoke_provider(&config, |context| {
+    let mut provider_calls = 0;
+    let resolved_scope = match invoke_provider(&config, &mut provider_calls, |context| {
         provider.resolve_scope(config.target_scope, context)
     }) {
         Err(error) => return Err(error),
@@ -486,7 +507,7 @@ pub fn run_auto<P: RuntimeProvider>(
     if config.target_scope != TargetScope::Auto && resolved_scope != config.target_scope {
         return Err("Runtime resolver cannot change an explicitly selected scope".into());
     }
-    let mut risk_assessment = match invoke_provider(&config, |context| {
+    let mut risk_assessment = match invoke_provider(&config, &mut provider_calls, |context| {
         provider.assess_risk(task, resolved_scope, context)
     }) {
         Err(error) => return Err(error),
@@ -506,7 +527,7 @@ pub fn run_auto<P: RuntimeProvider>(
         ceiling: config.max_execution_mode,
         authorization_ref: config.authorization_ref.clone(),
     };
-    let mut report = RunReport::new(resolved_scope, risk_assessment.clone());
+    let mut report = RunReport::new(resolved_scope, risk_assessment.clone(), provider_calls);
     if !risk_assessment.evidence_ref.trim().is_empty() {
         report.evidence_refs.push(risk_assessment.evidence_ref);
     }
@@ -517,9 +538,11 @@ pub fn run_auto<P: RuntimeProvider>(
     for iteration in 1..=config.max_iterations {
         report.iterations = iteration;
         report.plan_modes.push(plan_mode);
-        let actions = match invoke_provider(&config, |context| {
+        let plan_result = invoke_provider(&config, &mut provider_calls, |context| {
             provider.plan(task, resolved_scope, plan_mode, iteration, context)
-        }) {
+        });
+        report.provider_calls = provider_calls;
+        let actions = match plan_result {
             Err(reason) => {
                 report.status = RunStatus::Blocked(reason);
                 return Ok(report);
@@ -586,9 +609,8 @@ pub fn run_auto<P: RuntimeProvider>(
                 return Ok(report);
             }
 
-            report.execution_modes.push(action.required_mode);
-            report.actions_executed += 1;
-            match invoke_provider(&config, |context| {
+            let calls_before_action = provider_calls;
+            let execution_result = invoke_provider(&config, &mut provider_calls, |context| {
                 provider.execute(
                     &action,
                     resolved_scope,
@@ -596,7 +618,13 @@ pub fn run_auto<P: RuntimeProvider>(
                     &authority,
                     context,
                 )
-            }) {
+            });
+            report.provider_calls = provider_calls;
+            if provider_calls > calls_before_action {
+                report.execution_modes.push(action.required_mode);
+                report.actions_executed += 1;
+            }
+            match execution_result {
                 Err(reason) => {
                     report.status = RunStatus::Blocked(reason);
                     return Ok(report);
@@ -665,9 +693,11 @@ pub fn run_auto<P: RuntimeProvider>(
             continue;
         }
 
-        let verification = match invoke_provider(&config, |context| {
+        let verification_result = invoke_provider(&config, &mut provider_calls, |context| {
             provider.verify(task, resolved_scope, &report.evidence_refs, context)
-        }) {
+        });
+        report.provider_calls = provider_calls;
+        let verification = match verification_result {
             Ok(verification) => verification,
             Err(reason) => {
                 report.status = RunStatus::Blocked(reason);
@@ -835,6 +865,7 @@ mod tests {
         };
         let report = run_auto(&mut runtime, "fixture task", config).unwrap();
         assert_eq!(report.resolved_scope, TargetScope::Pc);
+        assert_eq!(report.provider_calls, 5);
         assert_eq!(
             runtime.scopes_seen,
             vec![TargetScope::Pc, TargetScope::Pc, TargetScope::Pc]
@@ -892,6 +923,7 @@ mod tests {
         };
         let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
         assert_eq!(report.status, RunStatus::Complete);
+        assert_eq!(report.provider_calls, 8);
         assert_eq!(
             runtime.plan_modes,
             vec![PlanMode::Iterative, PlanMode::Thorough]
@@ -1204,6 +1236,7 @@ mod tests {
         let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
 
         assert_eq!(report.status, RunStatus::Complete);
+        assert_eq!(report.provider_calls, 6);
         assert_eq!(
             runtime.plan_modes,
             vec![PlanMode::Iterative, PlanMode::Thorough]
@@ -1240,6 +1273,45 @@ mod tests {
         };
 
         assert!(run_auto(&mut FakeRuntime::default(), "fixture task", config).is_err());
+    }
+
+    #[test]
+    fn provider_call_budget_stops_before_dispatching_an_action() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![action("edit", ExecutionMode::LocalReversible)])].into(),
+            results: [Ok(ActionResult::Complete {
+                state_fingerprint: "done".into(),
+                evidence_ref: "test:done".into(),
+            })]
+            .into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            max_provider_calls: 3,
+            ..RunConfig::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", config).unwrap();
+
+        assert_eq!(
+            report.status,
+            RunStatus::Blocked("Provider call budget exhausted".into())
+        );
+        assert_eq!(report.provider_calls, 3);
+        assert_eq!(report.actions_executed, 0);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn provider_call_budget_rejects_zero_and_values_above_the_ceiling() {
+        for max_provider_calls in [0, MAX_PROVIDER_CALLS + 1] {
+            let config = RunConfig {
+                max_provider_calls,
+                ..RunConfig::default()
+            };
+
+            assert!(run_auto(&mut FakeRuntime::default(), "fixture task", config).is_err());
+        }
     }
 
     #[test]
