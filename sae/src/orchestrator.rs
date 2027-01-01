@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 const MAX_ITERATIONS: usize = 64;
 const MAX_ACTIONS: usize = 500;
 const MAX_REPEATED_STATES: usize = 5;
+const MAX_PLAN_RETRIES: usize = 3;
 const DEFAULT_PROVIDER_CALL_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_PROVIDER_CALL_TIMEOUT: Duration = Duration::from_secs(900);
 
@@ -114,6 +115,55 @@ pub enum ProviderErrorPolicy {
     Preserve,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PlanningRetryDisposition {
+    #[default]
+    DoNotRetry,
+    SafeToRetry,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PlanningError {
+    message: String,
+    retry_disposition: PlanningRetryDisposition,
+}
+
+impl PlanningError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            retry_disposition: PlanningRetryDisposition::DoNotRetry,
+        }
+    }
+
+    pub fn safe_to_retry(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            retry_disposition: PlanningRetryDisposition::SafeToRetry,
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    pub fn retry_disposition(&self) -> PlanningRetryDisposition {
+        self.retry_disposition
+    }
+}
+
+impl From<String> for PlanningError {
+    fn from(message: String) -> Self {
+        Self::new(message)
+    }
+}
+
+impl From<&str> for PlanningError {
+    fn from(message: &str) -> Self {
+        Self::new(message)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CancellationToken {
     cancelled: Arc<AtomicBool>,
@@ -189,7 +239,7 @@ pub trait RuntimeProvider {
         mode: PlanMode,
         iteration: usize,
         context: &ProviderCallContext,
-    ) -> Result<Vec<Action>, String>;
+    ) -> Result<Vec<Action>, PlanningError>;
     fn execute(
         &mut self,
         action: &Action,
@@ -218,6 +268,7 @@ pub struct RunConfig {
     pub provider_call_timeout: Duration,
     pub cancellation_token: CancellationToken,
     pub provider_error_policy: ProviderErrorPolicy,
+    pub max_plan_retries: usize,
 }
 
 impl Default for RunConfig {
@@ -232,6 +283,7 @@ impl Default for RunConfig {
             provider_call_timeout: DEFAULT_PROVIDER_CALL_TIMEOUT,
             cancellation_token: CancellationToken::new(),
             provider_error_policy: ProviderErrorPolicy::Redact,
+            max_plan_retries: 1,
         }
     }
 }
@@ -282,6 +334,11 @@ impl RunConfig {
                 MAX_PROVIDER_CALL_TIMEOUT.as_secs()
             ));
         }
+        if self.max_plan_retries > MAX_PLAN_RETRIES {
+            return Err(format!(
+                "Configured planning retry limit exceeds the engine ceiling of {MAX_PLAN_RETRIES}"
+            ));
+        }
         if self.max_execution_mode >= ExecutionMode::SharedState
             && self
                 .authorization_ref
@@ -297,10 +354,10 @@ impl RunConfig {
     }
 }
 
-fn provider_error(config: &RunConfig, phase: &str, reason: &str) -> String {
+fn provider_error(config: &RunConfig, safe_message: &str, reason: &str) -> String {
     match config.provider_error_policy {
-        ProviderErrorPolicy::Redact => format!("Runtime provider {phase} failed"),
-        ProviderErrorPolicy::Preserve => format!("Runtime provider {phase} failed: {reason}"),
+        ProviderErrorPolicy::Redact => safe_message.into(),
+        ProviderErrorPolicy::Preserve => format!("{safe_message}: {reason}"),
     }
 }
 
@@ -414,7 +471,13 @@ pub fn run_auto<P: RuntimeProvider>(
         provider.resolve_scope(config.target_scope, context)
     }) {
         Err(error) => return Err(error),
-        Ok(Err(reason)) => return Err(provider_error(&config, "scope resolution", &reason)),
+        Ok(Err(reason)) => {
+            return Err(provider_error(
+                &config,
+                "Runtime provider scope resolution failed",
+                &reason,
+            ));
+        }
         Ok(Ok(scope)) => scope,
     };
     if resolved_scope == TargetScope::Auto {
@@ -427,7 +490,13 @@ pub fn run_auto<P: RuntimeProvider>(
         provider.assess_risk(task, resolved_scope, context)
     }) {
         Err(error) => return Err(error),
-        Ok(Err(reason)) => return Err(provider_error(&config, "risk assessment", &reason)),
+        Ok(Err(reason)) => {
+            return Err(provider_error(
+                &config,
+                "Runtime provider risk assessment failed",
+                &reason,
+            ));
+        }
         Ok(Ok(assessment)) => assessment,
     };
     if risk_assessment.uncertain && risk_assessment.tier < RiskTier::High {
@@ -443,6 +512,7 @@ pub fn run_auto<P: RuntimeProvider>(
     }
     let mut plan_mode = risk_assessment.tier.initial_plan_mode();
     let mut repeated_states = HashMap::new();
+    let mut plan_retries = 0;
 
     for iteration in 1..=config.max_iterations {
         report.iterations = iteration;
@@ -455,13 +525,33 @@ pub fn run_auto<P: RuntimeProvider>(
                 return Ok(report);
             }
             Ok(Err(reason)) => {
+                if reason.retry_disposition() == PlanningRetryDisposition::DoNotRetry {
+                    report.status = RunStatus::Blocked(provider_error(
+                        &config,
+                        "Runtime provider planning failed",
+                        reason.message(),
+                    ));
+                    return Ok(report);
+                }
+                if plan_retries >= config.max_plan_retries {
+                    report.status = RunStatus::Blocked(provider_error(
+                        &config,
+                        "Runtime provider planning retry budget exhausted",
+                        reason.message(),
+                    ));
+                    return Ok(report);
+                }
+                plan_retries += 1;
                 if repeated(
-                    &format!("plan-error:{reason}"),
+                    &format!("plan-error:{}", reason.message()),
                     &mut repeated_states,
                     config.repeated_state_limit,
                 ) {
-                    report.status =
-                        RunStatus::Blocked(provider_error(&config, "planning", &reason));
+                    report.status = RunStatus::Blocked(provider_error(
+                        &config,
+                        "Runtime provider planning failed",
+                        reason.message(),
+                    ));
                     return Ok(report);
                 }
                 plan_mode = PlanMode::Thorough;
@@ -545,8 +635,11 @@ pub fn run_auto<P: RuntimeProvider>(
                     break;
                 }
                 Ok(Ok(ActionResult::NeedsApproval { reason })) => {
-                    report.status =
-                        RunStatus::Blocked(provider_error(&config, "approval gate", &reason));
+                    report.status = RunStatus::Blocked(provider_error(
+                        &config,
+                        "Human approval required",
+                        &reason,
+                    ));
                     return Ok(report);
                 }
                 Ok(Ok(ActionResult::Complete {
@@ -559,8 +652,11 @@ pub fn run_auto<P: RuntimeProvider>(
                     break;
                 }
                 Ok(Err(reason)) => {
-                    report.status =
-                        RunStatus::Blocked(provider_error(&config, "execution", &reason));
+                    report.status = RunStatus::Blocked(provider_error(
+                        &config,
+                        "Execution provider failed",
+                        &reason,
+                    ));
                     return Ok(report);
                 }
             }
@@ -598,7 +694,7 @@ pub fn run_auto<P: RuntimeProvider>(
             }
             Verification::Blocked { reason } => {
                 report.status =
-                    RunStatus::Blocked(provider_error(&config, "verification", &reason));
+                    RunStatus::Blocked(provider_error(&config, "Verification blocked", &reason));
                 return Ok(report);
             }
         }
@@ -618,7 +714,7 @@ mod tests {
         assessed_risk_error: Option<String>,
         risk_uncertain: bool,
         scopes_seen: Vec<TargetScope>,
-        plans: VecDeque<Result<Vec<Action>, String>>,
+        plans: VecDeque<Result<Vec<Action>, PlanningError>>,
         results: VecDeque<Result<ActionResult, String>>,
         verifications: VecDeque<Verification>,
         plan_modes: Vec<PlanMode>,
@@ -664,7 +760,7 @@ mod tests {
             mode: PlanMode,
             _iteration: usize,
             _context: &ProviderCallContext,
-        ) -> Result<Vec<Action>, String> {
+        ) -> Result<Vec<Action>, PlanningError> {
             self.scopes_seen.push(scope);
             self.plan_modes.push(mode);
             let result = self.plans.pop_front().unwrap_or_else(|| Ok(vec![]));
@@ -920,7 +1016,7 @@ mod tests {
         let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
         assert_eq!(
             report.status,
-            RunStatus::Blocked("Runtime provider approval gate failed".into())
+            RunStatus::Blocked("Human approval required".into())
         );
         assert_eq!(report.iterations, 1);
         assert_eq!(runtime.execution_modes.len(), 1);
@@ -1029,6 +1125,7 @@ mod tests {
             plan_report.status,
             RunStatus::Blocked("Runtime provider planning failed".into())
         );
+        assert_eq!(planner.plan_modes, vec![PlanMode::Iterative]);
 
         let mut executor = FakeRuntime {
             plans: [Ok(vec![action("edit", ExecutionMode::LocalReversible)])].into(),
@@ -1038,7 +1135,7 @@ mod tests {
         let action_report = run_auto(&mut executor, "fixture task", RunConfig::default()).unwrap();
         assert_eq!(
             action_report.status,
-            RunStatus::Blocked("Runtime provider execution failed".into())
+            RunStatus::Blocked("Execution provider failed".into())
         );
         assert!(!format!("{:?}", action_report.status).contains("fixture-secret"));
     }
@@ -1082,9 +1179,67 @@ mod tests {
 
         assert_eq!(
             report.status,
-            RunStatus::Blocked("Runtime provider verification failed".into())
+            RunStatus::Blocked("Verification blocked".into())
         );
         assert!(!format!("{:?}", report.status).contains("fixture-secret"));
+    }
+
+    #[test]
+    fn explicitly_safe_planning_error_is_retried_once_in_thorough_mode() {
+        let mut runtime = FakeRuntime {
+            plans: [
+                Err(PlanningError::safe_to_retry("transient provider issue")),
+                Ok(vec![action("inspect", ExecutionMode::ReadOnly)]),
+            ]
+            .into(),
+            results: [Ok(ActionResult::Complete {
+                state_fingerprint: "done".into(),
+                evidence_ref: "test:done".into(),
+            })]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert_eq!(report.status, RunStatus::Complete);
+        assert_eq!(
+            runtime.plan_modes,
+            vec![PlanMode::Iterative, PlanMode::Thorough]
+        );
+    }
+
+    #[test]
+    fn safe_planning_retries_obey_the_per_run_retry_budget() {
+        let mut runtime = FakeRuntime {
+            plans: [
+                Err(PlanningError::safe_to_retry("temporary issue one")),
+                Err(PlanningError::safe_to_retry("temporary issue two")),
+                Ok(vec![action("inspect", ExecutionMode::ReadOnly)]),
+            ]
+            .into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert_eq!(
+            report.status,
+            RunStatus::Blocked("Runtime provider planning retry budget exhausted".into())
+        );
+        assert_eq!(runtime.plan_modes.len(), 2);
+        assert!(runtime.execution_modes.is_empty());
+    }
+
+    #[test]
+    fn planning_retry_limit_cannot_exceed_the_engine_ceiling() {
+        let config = RunConfig {
+            max_plan_retries: MAX_PLAN_RETRIES + 1,
+            ..RunConfig::default()
+        };
+
+        assert!(run_auto(&mut FakeRuntime::default(), "fixture task", config).is_err());
     }
 
     #[test]

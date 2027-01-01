@@ -27,7 +27,7 @@ Every plan, execution, and verification call receives the same resolved scope. `
 | High | Thorough |
 | Production | Thorough |
 
-A repeated state, provider re-plan request, empty plan, planning failure, or incomplete verification switches planning to `Thorough`. The controller iterates until verification succeeds or a stop condition is reached. A plan or action completion claim alone is never success.
+A repeated state, provider re-plan request, empty plan, explicitly retryable planning failure, or incomplete verification switches planning to `Thorough`. A planning failure defaults to non-retryable. The provider must mark it `SafeToRetry` to authorize another planning call. The per-run planning retry budget defaults to one and cannot be configured above three. Provider errors in other phases do not trigger automatic retries. A plan or action completion claim alone is never success.
 
 Each action declares its required execution mode. The controller switches between read-only, local-reversible, shared-state, and production modes to match the planned action, subject to the run's fixed authority ceiling. The default ceiling is local-reversible. Shared-state and production ceilings require a non-empty authorization reference when the run is configured. High risk or production classification increases planning rigor but never raises the execution ceiling.
 
@@ -63,13 +63,14 @@ Provider-supplied error strings may contain credentials, prompts, or sensitive t
 5. execute only the supplied action in the supplied scope and mode;
 6. return concise evidence references and state fingerprints;
 7. verify actual outcomes independently from action claims;
-8. observe the supplied call deadline and cancellation token, return promptly when asked to stop, and avoid retrying or replaying mutating operations unless their state and idempotency are known.
+8. observe the supplied call deadline and cancellation token, return promptly when asked to stop, and avoid retrying or replaying mutating operations unless their state and idempotency are known;
+9. mark a planning error `SafeToRetry` only when repeating the planning operation is safe and permitted by the provider's own budget. Unclassified planning errors stop the run.
 
 Connectors for Codex, OpenCode, Synapsis, DeepSeek Harness, other agents, memory, planning, and MCP tools remain separate providers or services. Provider choice never implies that every tool available to the host is authorized. Multi-agent delegation must remain bounded, use the standard RCTF contract, and return to one accountable integrator.
 
 ## Current implementation status
 
-The Rust controller and fixture tests cover mode selection, plan escalation, scoped loop calls, authority-ceiling enforcement, idempotency-key requirements, repeated-state stopping, iteration/action budgets, cooperative deadline/cancellation propagation, and default redaction of provider error strings. The current CLI does not yet bind this controller to an LLM or agent runtime, and no real task has been executed through a runtime provider. Hard interruption and provider-side budgets remain unimplemented. The autonomy contract is implemented in the library, while end-to-end autonomous work remains **not validated** until a reviewed provider is connected and exercised in a safe project fixture.
+The Rust controller and fixture tests cover mode selection, plan escalation, scoped loop calls, authority-ceiling enforcement, idempotency-key requirements, repeated-state stopping, iteration/action/retry budgets, cooperative deadline/cancellation propagation, and default redaction of provider error strings. The current CLI does not yet bind this controller to an LLM or agent runtime, and no real task has been executed through a runtime provider. Hard interruption and provider-side model/token/cost/delegation budgets remain unimplemented. The autonomy contract is implemented in the library, while end-to-end autonomous work remains **not validated** until a reviewed provider is connected and exercised in a safe project fixture.
 
 ## Security assessment for this controller boundary
 
