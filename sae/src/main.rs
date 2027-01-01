@@ -551,23 +551,47 @@ fn render_catalog(entries: &[CatalogEntry]) -> String {
     output
 }
 
-fn preview_file_status(dir: &Dir, path: &Path, expected: &[u8]) -> String {
+struct PreviewTargetStatus {
+    description: &'static str,
+    blocks_apply: bool,
+}
+
+fn preview_file_status(dir: &Dir, path: &Path, expected: &[u8]) -> PreviewTargetStatus {
     match existing_exact_file(dir, path, expected) {
-        Ok(true) => "already matches, no change".to_string(),
-        Ok(false) => "would create".to_string(),
-        Err(error) if error.starts_with("Refusing to") => "conflict, apply will refuse".to_string(),
-        Err(_) => "cannot safely inspect, apply will stop".to_string(),
+        Ok(true) => PreviewTargetStatus {
+            description: "already matches, no change",
+            blocks_apply: false,
+        },
+        Ok(false) => PreviewTargetStatus {
+            description: "would create",
+            blocks_apply: false,
+        },
+        Err(error) if error.starts_with("Refusing to") => PreviewTargetStatus {
+            description: "conflict, apply will refuse",
+            blocks_apply: true,
+        },
+        Err(_) => PreviewTargetStatus {
+            description: "cannot safely inspect, apply will stop",
+            blocks_apply: true,
+        },
     }
 }
 
-fn preview_manifest_status(plan: &Plan, filename: &str) -> String {
+fn preview_manifest_status(plan: &Plan, filename: &str) -> PreviewTargetStatus {
     match plan.root_dir.symlink_metadata(".sae") {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            "would create with .sae directory".to_string()
-        }
-        Err(_) => "cannot safely inspect .sae, apply will stop".to_string(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => PreviewTargetStatus {
+            description: "would create with .sae directory",
+            blocks_apply: false,
+        },
+        Err(_) => PreviewTargetStatus {
+            description: "cannot safely inspect .sae, apply will stop",
+            blocks_apply: true,
+        },
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            "conflict, apply will refuse unsafe .sae path".to_string()
+            PreviewTargetStatus {
+                description: "conflict, apply will refuse unsafe .sae path",
+                blocks_apply: true,
+            }
         }
         Ok(_) => match plan.root_dir.open_dir_nofollow(".sae") {
             Ok(sae_dir) => preview_file_status(
@@ -575,7 +599,10 @@ fn preview_manifest_status(plan: &Plan, filename: &str) -> String {
                 Path::new(filename),
                 render_manifest(plan).as_bytes(),
             ),
-            Err(_) => "cannot safely inspect .sae, apply will stop".to_string(),
+            Err(_) => PreviewTargetStatus {
+                description: "cannot safely inspect .sae, apply will stop",
+                blocks_apply: true,
+            },
         },
     }
 }
@@ -598,31 +625,45 @@ fn render_plan(plan: &Plan, catalog: &[CatalogEntry]) -> String {
         detected,
         profiles
     );
+    let mut target_statuses = Vec::new();
     match plan.scope {
         Scope::Project => {
             output.push_str("target: create .sae/project.toml only when absent\n");
             output.push_str("target: create AGENTS.md only when absent\n");
+            let manifest_status = preview_manifest_status(plan, "project.toml");
             output.push_str(&format!(
                 "preview: .sae/project.toml -> {}\n",
-                preview_manifest_status(plan, "project.toml")
+                manifest_status.description
             ));
+            target_statuses.push(manifest_status);
+            let instructions_status = preview_file_status(
+                &plan.root_dir,
+                Path::new("AGENTS.md"),
+                render_project_instructions().as_bytes(),
+            );
             output.push_str(&format!(
                 "preview: AGENTS.md -> {}\n",
-                preview_file_status(
-                    &plan.root_dir,
-                    Path::new("AGENTS.md"),
-                    render_project_instructions().as_bytes()
-                )
+                instructions_status.description
             ));
+            target_statuses.push(instructions_status);
         }
         Scope::Pc => {
             output.push_str("target: create .sae/pc.toml only when absent\n");
+            let manifest_status = preview_manifest_status(plan, "pc.toml");
             output.push_str(&format!(
                 "preview: .sae/pc.toml -> {}\n",
-                preview_manifest_status(plan, "pc.toml")
+                manifest_status.description
             ));
+            target_statuses.push(manifest_status);
         }
         Scope::Auto => output.push_str("target: unresolved auto scope cannot be applied\n"),
+    }
+    if target_statuses.is_empty() || target_statuses.iter().any(|status| status.blocks_apply) {
+        output.push_str("overall: blocked; apply will not create any targets\n");
+    } else {
+        output.push_str(
+            "overall: applicable snapshot; apply will preserve matching targets and create only missing ones\n",
+        );
     }
     output.push_str("state: snapshot only; apply rechecks every filesystem target\n");
     output.push_str(
@@ -787,6 +828,7 @@ mod tests {
         assert!(preview.contains("target: create AGENTS.md only when absent"));
         assert!(preview.contains("preview: .sae/project.toml -> would create"));
         assert!(preview.contains("preview: AGENTS.md -> would create"));
+        assert!(preview.contains("overall: applicable snapshot"));
         assert!(preview.contains("exact generated files are no-ops"));
         assert!(preview.contains("preserve affected paths for inspection"));
         assert!(!root.join(".sae").exists());
@@ -803,6 +845,7 @@ mod tests {
 
         assert!(preview.contains("target: create .sae/pc.toml only when absent"));
         assert!(preview.contains("preview: .sae/pc.toml -> would create"));
+        assert!(preview.contains("overall: applicable snapshot"));
         assert!(!preview.contains("target: create AGENTS.md"));
         assert!(!root.join(".sae").exists());
         fs::remove_dir_all(root).unwrap();
@@ -832,11 +875,34 @@ mod tests {
         let preview = render_plan(&plan, &load_catalog().unwrap());
 
         assert!(preview.contains("preview: AGENTS.md -> conflict, apply will refuse"));
+        assert!(preview.contains("overall: blocked; apply will not create any targets"));
         assert_eq!(
             fs::read_to_string(root.join("AGENTS.md")).unwrap(),
             user_instructions
         );
         assert!(!root.join(".sae").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_preview_blocks_all_creations_when_manifest_conflicts() {
+        let root = temp_dir();
+        let sae_dir = root.join(".sae");
+        fs::create_dir(&sae_dir).unwrap();
+        let user_manifest = "user-owned manifest\n";
+        fs::write(sae_dir.join("project.toml"), user_manifest).unwrap();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("preview: .sae/project.toml -> conflict, apply will refuse"));
+        assert!(preview.contains("preview: AGENTS.md -> would create"));
+        assert!(preview.contains("overall: blocked; apply will not create any targets"));
+        assert!(!root.join("AGENTS.md").exists());
+        assert_eq!(
+            fs::read_to_string(sae_dir.join("project.toml")).unwrap(),
+            user_manifest
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
