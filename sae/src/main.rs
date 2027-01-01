@@ -32,6 +32,48 @@ struct Plan {
     profiles: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TargetBase {
+    Root,
+    Sae,
+}
+
+struct SetupTarget {
+    base: TargetBase,
+    path: &'static str,
+    display_path: &'static str,
+    contents: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TargetStatus {
+    Missing,
+    MissingSaeDirectory,
+    Exact,
+    Conflict,
+    Unavailable,
+}
+
+impl TargetStatus {
+    fn blocks_apply(self) -> bool {
+        matches!(self, Self::Conflict | Self::Unavailable)
+    }
+
+    fn needs_creation(self) -> bool {
+        matches!(self, Self::Missing | Self::MissingSaeDirectory)
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::Missing => "would create",
+            Self::MissingSaeDirectory => "would create with .sae directory",
+            Self::Exact => "already matches, no change",
+            Self::Conflict => "conflict, apply will refuse",
+            Self::Unavailable => "cannot safely inspect, apply will stop",
+        }
+    }
+}
+
 #[derive(Debug)]
 struct CatalogEntry {
     id: String,
@@ -291,24 +333,27 @@ fn apply_scaffold_with_writer<F>(plan: &Plan, mut write_file: F) -> Result<Vec<P
 where
     F: FnMut(&Dir, &Path, &[u8]) -> Result<(), String>,
 {
-    let (manifest_name, instruction_path) = match plan.scope {
-        Scope::Project => ("project.toml", Some(PathBuf::from("AGENTS.md"))),
-        Scope::Pc => ("pc.toml", None),
-        Scope::Auto => return Err("Resolve scope before applying a plan".to_string()),
-    };
+    let targets = setup_targets(plan)?;
     let root_dir = &plan.root_dir;
     ensure_root_directory_binding(&plan.root, root_dir)?;
-    let instructions_exist = if let Some(path) = instruction_path.as_deref() {
-        existing_exact_file(root_dir, path, render_project_instructions().as_bytes())?
-    } else {
-        false
-    };
-    let (sae_dir, created_sae_dir) = ensure_sae_directory(root_dir)?;
-    let manifest_name = Path::new(manifest_name);
-    let manifest = render_manifest(plan);
-    let manifest_exists = existing_exact_file(&sae_dir, manifest_name, manifest.as_bytes())?;
+    let statuses = targets
+        .iter()
+        .map(|target| inspect_target_status(root_dir, target))
+        .collect::<Vec<_>>();
+    if let Some((target, status)) = targets
+        .iter()
+        .zip(&statuses)
+        .find(|(_, status)| status.blocks_apply())
+    {
+        return Err(format!(
+            "Cannot safely apply target {}: {}",
+            target.display_path,
+            status.description()
+        ));
+    }
 
-    if manifest_exists && (instruction_path.is_none() || instructions_exist) {
+    let (sae_dir, created_sae_dir) = ensure_sae_directory(root_dir)?;
+    if statuses.iter().all(|status| *status == TargetStatus::Exact) {
         ensure_root_directory_binding(&plan.root, root_dir)?;
         ensure_sae_directory_binding(root_dir, &sae_dir)?;
         return Ok(Vec::new());
@@ -316,31 +361,25 @@ where
 
     let mut written = Vec::new();
     let mut created_paths = Vec::new();
-    if !manifest_exists {
-        if let Err(error) = write_file(&sae_dir, manifest_name, manifest.as_bytes()) {
+    for (target, status) in targets.iter().zip(statuses) {
+        if !status.needs_creation() {
+            continue;
+        }
+        let target_dir = match target.base {
+            TargetBase::Root => root_dir,
+            TargetBase::Sae => &sae_dir,
+        };
+        let target_path = Path::new(target.path);
+        if let Err(error) = write_file(target_dir, target_path, &target.contents) {
             return Err(describe_preserved_failure(
                 error,
-                Some((true, manifest_name.to_path_buf())),
+                Some((target.base == TargetBase::Sae, target_path.to_path_buf())),
                 &written,
                 created_sae_dir,
             ));
         }
-        written.push((true, manifest_name.to_path_buf()));
-        created_paths.push(plan.root.join(".sae").join(manifest_name));
-    }
-    if let Some(path) = instruction_path
-        && !instructions_exist
-    {
-        if let Err(error) = write_file(root_dir, &path, render_project_instructions().as_bytes()) {
-            return Err(describe_preserved_failure(
-                error,
-                Some((false, path)),
-                &written,
-                created_sae_dir,
-            ));
-        }
-        written.push((false, path));
-        created_paths.push(plan.root.join("AGENTS.md"));
+        written.push((target.base == TargetBase::Sae, target_path.to_path_buf()));
+        created_paths.push(plan.root.join(target.display_path));
     }
     if let Err(error) = ensure_root_directory_binding(&plan.root, root_dir)
         .and_then(|()| ensure_sae_directory_binding(root_dir, &sae_dir))
@@ -551,6 +590,148 @@ fn render_catalog(entries: &[CatalogEntry]) -> String {
     output
 }
 
+trait SetupAdapter {
+    fn build_targets(&self, plan: &Plan) -> Vec<SetupTarget>;
+}
+
+struct ProjectSetupAdapter;
+
+impl SetupAdapter for ProjectSetupAdapter {
+    fn build_targets(&self, plan: &Plan) -> Vec<SetupTarget> {
+        vec![
+            SetupTarget {
+                base: TargetBase::Sae,
+                path: "project.toml",
+                display_path: ".sae/project.toml",
+                contents: render_manifest(plan).into_bytes(),
+            },
+            SetupTarget {
+                base: TargetBase::Root,
+                path: "AGENTS.md",
+                display_path: "AGENTS.md",
+                contents: render_project_instructions().as_bytes().to_vec(),
+            },
+        ]
+    }
+}
+
+struct PcSetupAdapter;
+
+impl SetupAdapter for PcSetupAdapter {
+    fn build_targets(&self, plan: &Plan) -> Vec<SetupTarget> {
+        vec![SetupTarget {
+            base: TargetBase::Sae,
+            path: "pc.toml",
+            display_path: ".sae/pc.toml",
+            contents: render_manifest(plan).into_bytes(),
+        }]
+    }
+}
+
+fn setup_targets(plan: &Plan) -> Result<Vec<SetupTarget>, String> {
+    match plan.scope {
+        Scope::Project => Ok(ProjectSetupAdapter.build_targets(plan)),
+        Scope::Pc => Ok(PcSetupAdapter.build_targets(plan)),
+        Scope::Auto => Err("Resolve scope before building setup targets".to_string()),
+    }
+}
+
+fn inspect_file_status(dir: &Dir, target: &SetupTarget) -> TargetStatus {
+    match existing_exact_file(dir, Path::new(target.path), &target.contents) {
+        Ok(true) => TargetStatus::Exact,
+        Ok(false) => TargetStatus::Missing,
+        Err(error) if error.starts_with("Refusing to") => TargetStatus::Conflict,
+        Err(_) => TargetStatus::Unavailable,
+    }
+}
+
+fn inspect_target_status(root_dir: &Dir, target: &SetupTarget) -> TargetStatus {
+    if target.base == TargetBase::Root {
+        return inspect_file_status(root_dir, target);
+    }
+    match root_dir.symlink_metadata(".sae") {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            TargetStatus::MissingSaeDirectory
+        }
+        Err(_) => TargetStatus::Unavailable,
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            TargetStatus::Conflict
+        }
+        Ok(_) => match root_dir.open_dir_nofollow(".sae") {
+            Ok(sae_dir) => inspect_file_status(&sae_dir, target),
+            Err(_) => TargetStatus::Unavailable,
+        },
+    }
+}
+
+fn render_plan(plan: &Plan, catalog: &[CatalogEntry]) -> String {
+    let detected = if plan.detected_signals.is_empty() {
+        "none".to_string()
+    } else {
+        plan.detected_signals.join(", ")
+    };
+    let profiles = if plan.profiles.is_empty() {
+        "none selected".to_string()
+    } else {
+        plan.profiles.join(", ")
+    };
+    let mut output = format!(
+        "SAE setup plan (read-only preview unless --apply is set)\nscope: {}\nroot: {}\ndetected: {}\nprofiles: {}\n",
+        plan.scope.as_str(),
+        plan.root.display(),
+        detected,
+        profiles
+    );
+    let targets = setup_targets(plan).expect("build_plan resolves scope before rendering");
+    let target_statuses = targets
+        .iter()
+        .map(|target| inspect_target_status(&plan.root_dir, target))
+        .collect::<Vec<_>>();
+    for (target, status) in targets.iter().zip(&target_statuses) {
+        output.push_str(&format!(
+            "target: create {} only when absent\n",
+            target.display_path
+        ));
+        output.push_str(&format!(
+            "preview: {} -> {}\n",
+            target.display_path,
+            status.description()
+        ));
+    }
+    if target_statuses.is_empty() || target_statuses.iter().any(|status| status.blocks_apply()) {
+        output.push_str("overall: blocked in this snapshot; resolve targets and rerun preview\n");
+    } else {
+        output.push_str(
+            "overall: applicable snapshot; apply will preserve matching targets and create only missing ones\n",
+        );
+    }
+    output.push_str("state: snapshot only; apply rechecks every filesystem target\n");
+    output.push_str(
+        "preservation: exact generated files are no-ops; changed, non-regular, or symlinked targets are refused and preserved\n",
+    );
+    output.push_str(
+        "failure: file-write errors preserve affected paths for inspection instead of automatic deletion\n",
+    );
+    for profile in &plan.profiles {
+        let entry = catalog
+            .iter()
+            .find(|entry| entry.id == *profile)
+            .expect("validated profile");
+        output.push_str(&format!(
+            "choice: {} [{} / {}] {} | source={}@{} | license={} | permissions={}\n",
+            entry.id,
+            entry.category,
+            entry.kind,
+            entry.status,
+            entry.source,
+            entry.revision,
+            entry.license,
+            entry.permissions
+        ));
+    }
+    output
+}
+
 fn print_catalog() -> Result<(), String> {
     use std::io::Write;
     let output = render_catalog(&load_catalog()?);
@@ -619,46 +800,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
     }
 
     let plan = build_plan(scope, &root, &profiles)?;
-    println!("SAE setup plan (read-only preview unless --apply is set)");
-    println!(
-        "scope: {}\nroot: {}",
-        plan.scope.as_str(),
-        plan.root.display()
-    );
-    println!(
-        "detected: {}",
-        if plan.detected_signals.is_empty() {
-            "none".to_string()
-        } else {
-            plan.detected_signals.join(", ")
-        }
-    );
-    println!(
-        "profiles: {}",
-        if plan.profiles.is_empty() {
-            "none selected".to_string()
-        } else {
-            plan.profiles.join(", ")
-        }
-    );
     let catalog = load_catalog()?;
-    for profile in &plan.profiles {
-        let entry = catalog
-            .iter()
-            .find(|entry| entry.id == *profile)
-            .expect("validated profile");
-        println!(
-            "choice: {} [{} / {}] {} | source={}@{} | license={} | permissions={}",
-            entry.id,
-            entry.category,
-            entry.kind,
-            entry.status,
-            entry.source,
-            entry.revision,
-            entry.license,
-            entry.permissions
-        );
-    }
+    print!("{}", render_plan(&plan, &catalog));
     if apply {
         for path in apply_scaffold(&plan)? {
             println!("created: {}", path.display());
@@ -712,6 +855,147 @@ mod tests {
         assert!(output.contains("engram\tmemory\tprovider"));
         assert!(output.contains("synapsis\tmemory\tprovider"));
         assert!(output.contains("review-before-adoption\tserver-specific"));
+    }
+
+    #[test]
+    fn setup_adapters_keep_project_and_pc_targets_separate() {
+        let root = temp_dir();
+        let project = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+        let project_targets = setup_targets(&project).unwrap();
+        assert_eq!(
+            project_targets
+                .iter()
+                .map(|target| target.display_path)
+                .collect::<Vec<_>>(),
+            vec![".sae/project.toml", "AGENTS.md"]
+        );
+        assert!(
+            String::from_utf8_lossy(&project_targets[0].contents).contains("scope = \"project\"")
+        );
+
+        let pc = build_plan(Scope::Pc, &root, &[]).unwrap();
+        let pc_targets = setup_targets(&pc).unwrap();
+        assert_eq!(pc_targets.len(), 1);
+        assert_eq!(pc_targets[0].display_path, ".sae/pc.toml");
+        assert!(String::from_utf8_lossy(&pc_targets[0].contents).contains("scope = \"pc\""));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_preview_lists_owned_targets_and_preservation_behavior() {
+        let root = temp_dir();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("target: create .sae/project.toml only when absent"));
+        assert!(preview.contains("target: create AGENTS.md only when absent"));
+        assert!(preview.contains("preview: .sae/project.toml -> would create"));
+        assert!(preview.contains("preview: AGENTS.md -> would create"));
+        assert!(preview.contains("overall: applicable snapshot"));
+        assert!(preview.contains("exact generated files are no-ops"));
+        assert!(preview.contains("preserve affected paths for inspection"));
+        assert!(!root.join(".sae").exists());
+        assert!(!root.join("AGENTS.md").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn pc_preview_lists_only_the_pc_manifest_target() {
+        let root = temp_dir();
+        let plan = build_plan(Scope::Pc, &root, &[]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("target: create .sae/pc.toml only when absent"));
+        assert!(preview.contains("preview: .sae/pc.toml -> would create"));
+        assert!(preview.contains("overall: applicable snapshot"));
+        assert!(!preview.contains("target: create AGENTS.md"));
+        assert!(!root.join(".sae").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_preview_reports_exact_existing_files_as_noops() {
+        let root = temp_dir();
+        let initial_plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+        apply_scaffold(&initial_plan).unwrap();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("preview: .sae/project.toml -> already matches, no change"));
+        assert!(preview.contains("preview: AGENTS.md -> already matches, no change"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_preview_reports_user_owned_conflicts_without_changing_them() {
+        let root = temp_dir();
+        let user_instructions = "# User-owned instructions\n";
+        fs::write(root.join("AGENTS.md"), user_instructions).unwrap();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("preview: AGENTS.md -> conflict, apply will refuse"));
+        assert!(preview.contains("overall: blocked in this snapshot"));
+        assert_eq!(
+            fs::read_to_string(root.join("AGENTS.md")).unwrap(),
+            user_instructions
+        );
+        assert!(!root.join(".sae").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_preview_blocks_all_creations_when_manifest_conflicts() {
+        let root = temp_dir();
+        let sae_dir = root.join(".sae");
+        fs::create_dir(&sae_dir).unwrap();
+        let user_manifest = "user-owned manifest\n";
+        fs::write(sae_dir.join("project.toml"), user_manifest).unwrap();
+        let plan = build_plan(Scope::Project, &root, &["rust".into()]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("preview: .sae/project.toml -> conflict, apply will refuse"));
+        assert!(preview.contains("preview: AGENTS.md -> would create"));
+        assert!(preview.contains("overall: blocked in this snapshot"));
+        assert!(
+            apply_scaffold(&plan)
+                .unwrap_err()
+                .contains("Cannot safely apply target .sae/project.toml: conflict")
+        );
+        assert!(!root.join("AGENTS.md").exists());
+        assert_eq!(
+            fs::read_to_string(sae_dir.join("project.toml")).unwrap(),
+            user_manifest
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pc_preview_reports_sae_symlink_conflict_without_touching_its_target() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let outside = temp_dir();
+        let outside_manifest = outside.join("pc.toml");
+        fs::write(&outside_manifest, "user-owned file\n").unwrap();
+        symlink(&outside, root.join(".sae")).unwrap();
+        let plan = build_plan(Scope::Pc, &root, &[]).unwrap();
+
+        let preview = render_plan(&plan, &load_catalog().unwrap());
+
+        assert!(preview.contains("preview: .sae/pc.toml -> conflict, apply will refuse"));
+        assert_eq!(
+            fs::read_to_string(outside_manifest).unwrap(),
+            "user-owned file\n"
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
     }
 
     #[test]
@@ -992,7 +1276,7 @@ mod tests {
         assert!(
             apply_scaffold(&plan)
                 .unwrap_err()
-                .contains("Refusing to follow symlink")
+                .contains("Cannot safely apply target .sae/pc.toml: conflict")
         );
         assert_eq!(
             fs::read_to_string(outside.join("pc.toml")).unwrap(),
