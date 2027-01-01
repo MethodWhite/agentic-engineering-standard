@@ -107,6 +107,13 @@ pub enum Verification {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProviderErrorPolicy {
+    #[default]
+    Redact,
+    Preserve,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CancellationToken {
     cancelled: Arc<AtomicBool>,
@@ -210,6 +217,7 @@ pub struct RunConfig {
     pub repeated_state_limit: usize,
     pub provider_call_timeout: Duration,
     pub cancellation_token: CancellationToken,
+    pub provider_error_policy: ProviderErrorPolicy,
 }
 
 impl Default for RunConfig {
@@ -223,6 +231,7 @@ impl Default for RunConfig {
             repeated_state_limit: 2,
             provider_call_timeout: DEFAULT_PROVIDER_CALL_TIMEOUT,
             cancellation_token: CancellationToken::new(),
+            provider_error_policy: ProviderErrorPolicy::Redact,
         }
     }
 }
@@ -285,6 +294,13 @@ impl RunConfig {
             );
         }
         Ok(())
+    }
+}
+
+fn provider_error(config: &RunConfig, phase: &str, reason: &str) -> String {
+    match config.provider_error_policy {
+        ProviderErrorPolicy::Redact => format!("Runtime provider {phase} failed"),
+        ProviderErrorPolicy::Preserve => format!("Runtime provider {phase} failed: {reason}"),
     }
 }
 
@@ -394,18 +410,26 @@ pub fn run_auto<P: RuntimeProvider>(
     config: RunConfig,
 ) -> Result<RunReport, String> {
     config.validate()?;
-    let resolved_scope = invoke_provider(&config, |context| {
+    let resolved_scope = match invoke_provider(&config, |context| {
         provider.resolve_scope(config.target_scope, context)
-    })??;
+    }) {
+        Err(error) => return Err(error),
+        Ok(Err(reason)) => return Err(provider_error(&config, "scope resolution", &reason)),
+        Ok(Ok(scope)) => scope,
+    };
     if resolved_scope == TargetScope::Auto {
         return Err("Runtime resolver must choose project or pc for auto scope".into());
     }
     if config.target_scope != TargetScope::Auto && resolved_scope != config.target_scope {
         return Err("Runtime resolver cannot change an explicitly selected scope".into());
     }
-    let mut risk_assessment = invoke_provider(&config, |context| {
+    let mut risk_assessment = match invoke_provider(&config, |context| {
         provider.assess_risk(task, resolved_scope, context)
-    })??;
+    }) {
+        Err(error) => return Err(error),
+        Ok(Err(reason)) => return Err(provider_error(&config, "risk assessment", &reason)),
+        Ok(Ok(assessment)) => assessment,
+    };
     if risk_assessment.uncertain && risk_assessment.tier < RiskTier::High {
         risk_assessment.tier = RiskTier::High;
     }
@@ -437,7 +461,7 @@ pub fn run_auto<P: RuntimeProvider>(
                     config.repeated_state_limit,
                 ) {
                     report.status =
-                        RunStatus::Blocked(format!("Planning failed repeatedly: {reason}"));
+                        RunStatus::Blocked(provider_error(&config, "planning", &reason));
                     return Ok(report);
                 }
                 plan_mode = PlanMode::Thorough;
@@ -522,7 +546,7 @@ pub fn run_auto<P: RuntimeProvider>(
                 }
                 Ok(Ok(ActionResult::NeedsApproval { reason })) => {
                     report.status =
-                        RunStatus::Blocked(format!("Human approval required: {reason}"));
+                        RunStatus::Blocked(provider_error(&config, "approval gate", &reason));
                     return Ok(report);
                 }
                 Ok(Ok(ActionResult::Complete {
@@ -536,7 +560,7 @@ pub fn run_auto<P: RuntimeProvider>(
                 }
                 Ok(Err(reason)) => {
                     report.status =
-                        RunStatus::Blocked(format!("Execution provider failed: {reason}"));
+                        RunStatus::Blocked(provider_error(&config, "execution", &reason));
                     return Ok(report);
                 }
             }
@@ -573,7 +597,8 @@ pub fn run_auto<P: RuntimeProvider>(
                 plan_mode = PlanMode::Thorough;
             }
             Verification::Blocked { reason } => {
-                report.status = RunStatus::Blocked(format!("Verification blocked: {reason}"));
+                report.status =
+                    RunStatus::Blocked(provider_error(&config, "verification", &reason));
                 return Ok(report);
             }
         }
@@ -590,6 +615,7 @@ mod tests {
     struct FakeRuntime {
         resolved_scope: Option<TargetScope>,
         assessed_risk: RiskTier,
+        assessed_risk_error: Option<String>,
         risk_uncertain: bool,
         scopes_seen: Vec<TargetScope>,
         plans: VecDeque<Result<Vec<Action>, String>>,
@@ -621,6 +647,9 @@ mod tests {
         ) -> Result<RiskAssessment, String> {
             assert!(!context.should_stop());
             std::thread::sleep(self.risk_delay);
+            if let Some(error) = self.assessed_risk_error.take() {
+                return Err(error);
+            }
             Ok(RiskAssessment {
                 tier: self.assessed_risk,
                 evidence_ref: "test:risk".into(),
@@ -889,7 +918,10 @@ mod tests {
             ..FakeRuntime::default()
         };
         let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
-        assert!(matches!(report.status, RunStatus::Blocked(_)));
+        assert_eq!(
+            report.status,
+            RunStatus::Blocked("Runtime provider approval gate failed".into())
+        );
         assert_eq!(report.iterations, 1);
         assert_eq!(runtime.execution_modes.len(), 1);
         assert!(runtime.verifications.is_empty());
@@ -964,6 +996,95 @@ mod tests {
         let report = run_auto(&mut runtime, "fixture task", config).unwrap_err();
         assert_eq!(report, "Runtime provider call exceeded deadline");
         assert!(runtime.plan_modes.is_empty());
+    }
+
+    #[test]
+    fn provider_errors_are_redacted_by_default() {
+        let sensitive = "provider response contained token=fixture-secret";
+        let mut runtime = FakeRuntime {
+            assessed_risk_error: Some(sensitive.into()),
+            ..FakeRuntime::default()
+        };
+
+        let error = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap_err();
+
+        assert_eq!(error, "Runtime provider risk assessment failed");
+        assert!(!error.contains("fixture-secret"));
+    }
+
+    #[test]
+    fn planning_and_action_provider_errors_are_redacted_in_reports() {
+        let sensitive = "token=fixture-secret";
+        let mut planner = FakeRuntime {
+            plans: [Err(sensitive.into())].into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            max_iterations: 1,
+            repeated_state_limit: 1,
+            ..RunConfig::default()
+        };
+        let plan_report = run_auto(&mut planner, "fixture task", config).unwrap();
+        assert_eq!(
+            plan_report.status,
+            RunStatus::Blocked("Runtime provider planning failed".into())
+        );
+
+        let mut executor = FakeRuntime {
+            plans: [Ok(vec![action("edit", ExecutionMode::LocalReversible)])].into(),
+            results: [Err(sensitive.into())].into(),
+            ..FakeRuntime::default()
+        };
+        let action_report = run_auto(&mut executor, "fixture task", RunConfig::default()).unwrap();
+        assert_eq!(
+            action_report.status,
+            RunStatus::Blocked("Runtime provider execution failed".into())
+        );
+        assert!(!format!("{:?}", action_report.status).contains("fixture-secret"));
+    }
+
+    #[test]
+    fn provider_errors_can_be_preserved_only_with_explicit_diagnostic_policy() {
+        let mut runtime = FakeRuntime {
+            assessed_risk_error: Some("diagnostic detail".into()),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            provider_error_policy: ProviderErrorPolicy::Preserve,
+            ..RunConfig::default()
+        };
+
+        let error = run_auto(&mut runtime, "fixture task", config).unwrap_err();
+
+        assert_eq!(
+            error,
+            "Runtime provider risk assessment failed: diagnostic detail"
+        );
+    }
+
+    #[test]
+    fn verification_errors_are_redacted_in_the_report() {
+        let mut runtime = FakeRuntime {
+            plans: [Ok(vec![action("inspect", ExecutionMode::ReadOnly)])].into(),
+            results: [Ok(ActionResult::Progress {
+                state_fingerprint: "inspected".into(),
+                evidence_ref: "test:inspect".into(),
+            })]
+            .into(),
+            verifications: [Verification::Blocked {
+                reason: "credential=fixture-secret".into(),
+            }]
+            .into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert_eq!(
+            report.status,
+            RunStatus::Blocked("Runtime provider verification failed".into())
+        );
+        assert!(!format!("{:?}", report.status).contains("fixture-secret"));
     }
 
     #[test]
