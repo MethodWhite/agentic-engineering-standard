@@ -50,6 +50,8 @@ The caller receives a structured `RunReport` with status, resolved scope, risk a
 
 This is cooperative deadline handling. The synchronous controller cannot interrupt a provider call that is blocked, and cancellation may arrive while an operation is already in progress. Providers must inspect `should_stop()` or `remaining_time()` during work, enforce their own transport/model timeout, and ensure cancellation does not leave an action in an ambiguous state. Model/token/cost budgets, delegation budgets, and safe retry behavior remain provider responsibilities. A blocked provider may exceed the configured deadline before returning, so this context does not establish a hard wall-clock bound. Failures during scope resolution or risk assessment are returned as `Err` because no report exists yet. Deadline or cancellation failures in planning, execution, and verification return a `RunReport` with `Blocked` status.
 
+Provider-supplied error strings may contain credentials, prompts, or sensitive tool output. `RunConfig` defaults to `ProviderErrorPolicy::Redact`, which emits only a phase-specific controller message for provider failures, approval gates, and blocked verification. `ProviderErrorPolicy::Preserve` is an explicit diagnostic opt-in and may expose sensitive provider data. Callers should keep it disabled for user-facing output and logs unless they have a protected diagnostic sink and a retention policy.
+
 ## Provider contract
 
 `sae/src/orchestrator.rs` exposes `RuntimeProvider` and `run_auto`. A provider must:
@@ -67,7 +69,7 @@ Connectors for Codex, OpenCode, Synapsis, DeepSeek Harness, other agents, memory
 
 ## Current implementation status
 
-The Rust controller and fixture tests cover mode selection, plan escalation, scoped loop calls, authority-ceiling enforcement, idempotency-key requirements, repeated-state stopping, iteration/action budgets, and cooperative deadline/cancellation propagation. The current CLI does not yet bind this controller to an LLM or agent runtime, and no real task has been executed through a runtime provider. Hard interruption and provider-side budgets remain unimplemented. The autonomy contract is implemented in the library, while end-to-end autonomous work remains **not validated** until a reviewed provider is connected and exercised in a safe project fixture.
+The Rust controller and fixture tests cover mode selection, plan escalation, scoped loop calls, authority-ceiling enforcement, idempotency-key requirements, repeated-state stopping, iteration/action budgets, cooperative deadline/cancellation propagation, and default redaction of provider error strings. The current CLI does not yet bind this controller to an LLM or agent runtime, and no real task has been executed through a runtime provider. Hard interruption and provider-side budgets remain unimplemented. The autonomy contract is implemented in the library, while end-to-end autonomous work remains **not validated** until a reviewed provider is connected and exercised in a safe project fixture.
 
 ## Security assessment for this controller boundary
 
