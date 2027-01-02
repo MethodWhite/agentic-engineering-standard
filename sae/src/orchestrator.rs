@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,7 @@ const MAX_REPEATED_STATES: usize = 5;
 const MAX_PLAN_RETRIES: usize = 3;
 const DEFAULT_MAX_PROVIDER_CALLS: usize = 64;
 const MAX_PROVIDER_CALLS: usize = 640;
+const MAX_DELEGATIONS: usize = 64;
 const DEFAULT_PROVIDER_CALL_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_PROVIDER_CALL_TIMEOUT: Duration = Duration::from_secs(900);
 
@@ -189,6 +190,7 @@ impl CancellationToken {
 pub struct ProviderCallContext {
     deadline: Instant,
     cancellation: CancellationToken,
+    delegation_budget: DelegationBudget,
 }
 
 impl ProviderCallContext {
@@ -214,6 +216,41 @@ impl ProviderCallContext {
 
     pub fn remaining_time(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    pub fn try_start_delegation(&self) -> bool {
+        self.delegation_budget.try_start()
+    }
+
+    pub fn delegations_started(&self) -> usize {
+        self.delegation_budget.started()
+    }
+}
+
+#[derive(Clone, Debug)]
+struct DelegationBudget {
+    maximum: usize,
+    started: Arc<AtomicUsize>,
+}
+
+impl DelegationBudget {
+    fn new(maximum: usize) -> Self {
+        Self {
+            maximum,
+            started: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn try_start(&self) -> bool {
+        self.started
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |started| {
+                (started < self.maximum).then_some(started + 1)
+            })
+            .is_ok()
+    }
+
+    fn started(&self) -> usize {
+        self.started.load(Ordering::Acquire)
     }
 }
 
@@ -272,6 +309,7 @@ pub struct RunConfig {
     pub provider_error_policy: ProviderErrorPolicy,
     pub max_plan_retries: usize,
     pub max_provider_calls: usize,
+    pub max_delegations: usize,
 }
 
 impl Default for RunConfig {
@@ -288,6 +326,7 @@ impl Default for RunConfig {
             provider_error_policy: ProviderErrorPolicy::Redact,
             max_plan_retries: 1,
             max_provider_calls: DEFAULT_MAX_PROVIDER_CALLS,
+            max_delegations: 0,
         }
     }
 }
@@ -348,6 +387,11 @@ impl RunConfig {
                 "Provider call budget must be greater than zero and no more than {MAX_PROVIDER_CALLS}"
             ));
         }
+        if self.max_delegations > MAX_DELEGATIONS {
+            return Err(format!(
+                "Delegation budget cannot exceed the engine ceiling of {MAX_DELEGATIONS}"
+            ));
+        }
         if self.max_execution_mode >= ExecutionMode::SharedState
             && self
                 .authorization_ref
@@ -387,6 +431,7 @@ pub struct RunReport {
     pub iterations: usize,
     pub actions_executed: usize,
     pub provider_calls: usize,
+    pub delegations_started: usize,
     pub plan_modes: Vec<PlanMode>,
     pub execution_modes: Vec<ExecutionMode>,
     pub evidence_refs: Vec<String>,
@@ -397,6 +442,7 @@ impl RunReport {
         resolved_scope: TargetScope,
         risk_assessment: RiskAssessment,
         provider_calls: usize,
+        delegations_started: usize,
     ) -> Self {
         Self {
             resolved_scope,
@@ -405,6 +451,7 @@ impl RunReport {
             iterations: 0,
             actions_executed: 0,
             provider_calls,
+            delegations_started,
             plan_modes: Vec::new(),
             execution_modes: Vec::new(),
             evidence_refs: Vec::new(),
@@ -458,6 +505,7 @@ fn validate_action_plan(
 fn invoke_provider<T>(
     config: &RunConfig,
     provider_calls: &mut usize,
+    delegation_budget: &DelegationBudget,
     call: impl FnOnce(&ProviderCallContext) -> T,
 ) -> Result<T, String> {
     if config.cancellation_token.is_cancelled() {
@@ -470,6 +518,7 @@ fn invoke_provider<T>(
     let context = ProviderCallContext {
         deadline: Instant::now() + config.provider_call_timeout,
         cancellation: config.cancellation_token.clone(),
+        delegation_budget: delegation_budget.clone(),
     };
     let result = call(&context);
     if context.is_cancelled() {
@@ -488,9 +537,13 @@ pub fn run_auto<P: RuntimeProvider>(
 ) -> Result<RunReport, String> {
     config.validate()?;
     let mut provider_calls = 0;
-    let resolved_scope = match invoke_provider(&config, &mut provider_calls, |context| {
-        provider.resolve_scope(config.target_scope, context)
-    }) {
+    let delegation_budget = DelegationBudget::new(config.max_delegations);
+    let resolved_scope = match invoke_provider(
+        &config,
+        &mut provider_calls,
+        &delegation_budget,
+        |context| provider.resolve_scope(config.target_scope, context),
+    ) {
         Err(error) => return Err(error),
         Ok(Err(reason)) => {
             return Err(provider_error(
@@ -507,9 +560,12 @@ pub fn run_auto<P: RuntimeProvider>(
     if config.target_scope != TargetScope::Auto && resolved_scope != config.target_scope {
         return Err("Runtime resolver cannot change an explicitly selected scope".into());
     }
-    let mut risk_assessment = match invoke_provider(&config, &mut provider_calls, |context| {
-        provider.assess_risk(task, resolved_scope, context)
-    }) {
+    let mut risk_assessment = match invoke_provider(
+        &config,
+        &mut provider_calls,
+        &delegation_budget,
+        |context| provider.assess_risk(task, resolved_scope, context),
+    ) {
         Err(error) => return Err(error),
         Ok(Err(reason)) => {
             return Err(provider_error(
@@ -527,7 +583,12 @@ pub fn run_auto<P: RuntimeProvider>(
         ceiling: config.max_execution_mode,
         authorization_ref: config.authorization_ref.clone(),
     };
-    let mut report = RunReport::new(resolved_scope, risk_assessment.clone(), provider_calls);
+    let mut report = RunReport::new(
+        resolved_scope,
+        risk_assessment.clone(),
+        provider_calls,
+        delegation_budget.started(),
+    );
     if !risk_assessment.evidence_ref.trim().is_empty() {
         report.evidence_refs.push(risk_assessment.evidence_ref);
     }
@@ -538,10 +599,14 @@ pub fn run_auto<P: RuntimeProvider>(
     for iteration in 1..=config.max_iterations {
         report.iterations = iteration;
         report.plan_modes.push(plan_mode);
-        let plan_result = invoke_provider(&config, &mut provider_calls, |context| {
-            provider.plan(task, resolved_scope, plan_mode, iteration, context)
-        });
+        let plan_result = invoke_provider(
+            &config,
+            &mut provider_calls,
+            &delegation_budget,
+            |context| provider.plan(task, resolved_scope, plan_mode, iteration, context),
+        );
         report.provider_calls = provider_calls;
+        report.delegations_started = delegation_budget.started();
         let actions = match plan_result {
             Err(reason) => {
                 report.status = RunStatus::Blocked(reason);
@@ -610,16 +675,22 @@ pub fn run_auto<P: RuntimeProvider>(
             }
 
             let calls_before_action = provider_calls;
-            let execution_result = invoke_provider(&config, &mut provider_calls, |context| {
-                provider.execute(
-                    &action,
-                    resolved_scope,
-                    action.required_mode,
-                    &authority,
-                    context,
-                )
-            });
+            let execution_result = invoke_provider(
+                &config,
+                &mut provider_calls,
+                &delegation_budget,
+                |context| {
+                    provider.execute(
+                        &action,
+                        resolved_scope,
+                        action.required_mode,
+                        &authority,
+                        context,
+                    )
+                },
+            );
             report.provider_calls = provider_calls;
+            report.delegations_started = delegation_budget.started();
             if provider_calls > calls_before_action {
                 report.execution_modes.push(action.required_mode);
                 report.actions_executed += 1;
@@ -693,10 +764,14 @@ pub fn run_auto<P: RuntimeProvider>(
             continue;
         }
 
-        let verification_result = invoke_provider(&config, &mut provider_calls, |context| {
-            provider.verify(task, resolved_scope, &report.evidence_refs, context)
-        });
+        let verification_result = invoke_provider(
+            &config,
+            &mut provider_calls,
+            &delegation_budget,
+            |context| provider.verify(task, resolved_scope, &report.evidence_refs, context),
+        );
         report.provider_calls = provider_calls;
+        report.delegations_started = delegation_budget.started();
         let verification = match verification_result {
             Ok(verification) => verification,
             Err(reason) => {
@@ -752,6 +827,8 @@ mod tests {
         authority_refs: Vec<Option<String>>,
         cancel_after_plan: Option<CancellationToken>,
         risk_delay: Duration,
+        delegation_attempts: usize,
+        delegation_outcomes: Vec<bool>,
     }
 
     impl RuntimeProvider for FakeRuntime {
@@ -789,10 +866,14 @@ mod tests {
             scope: TargetScope,
             mode: PlanMode,
             _iteration: usize,
-            _context: &ProviderCallContext,
+            context: &ProviderCallContext,
         ) -> Result<Vec<Action>, PlanningError> {
             self.scopes_seen.push(scope);
             self.plan_modes.push(mode);
+            for _ in 0..self.delegation_attempts {
+                self.delegation_outcomes
+                    .push(context.try_start_delegation());
+            }
             let result = self.plans.pop_front().unwrap_or_else(|| Ok(vec![]));
             if let Some(token) = &self.cancel_after_plan {
                 token.cancel();
@@ -1312,6 +1393,88 @@ mod tests {
 
             assert!(run_auto(&mut FakeRuntime::default(), "fixture task", config).is_err());
         }
+    }
+
+    #[test]
+    fn delegation_budget_is_shared_and_defaults_to_disabled() {
+        let mut limited_runtime = FakeRuntime {
+            delegation_attempts: 1,
+            plans: [
+                Ok(vec![action("inspect-one", ExecutionMode::ReadOnly)]),
+                Ok(vec![action("inspect-two", ExecutionMode::ReadOnly)]),
+            ]
+            .into(),
+            results: [
+                Ok(ActionResult::NoProgress {
+                    state_fingerprint: "state-one".into(),
+                    reason: "replan fixture".into(),
+                }),
+                Ok(ActionResult::Complete {
+                    state_fingerprint: "done".into(),
+                    evidence_ref: "test:done".into(),
+                }),
+            ]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+        let config = RunConfig {
+            max_delegations: 1,
+            ..RunConfig::default()
+        };
+
+        let report = run_auto(&mut limited_runtime, "fixture task", config).unwrap();
+
+        assert_eq!(report.status, RunStatus::Complete);
+        assert_eq!(limited_runtime.delegation_outcomes, vec![true, false]);
+        assert_eq!(report.delegations_started, 1);
+
+        let mut disabled_runtime = FakeRuntime {
+            delegation_attempts: 1,
+            plans: [Ok(vec![action("inspect", ExecutionMode::ReadOnly)])].into(),
+            results: [Ok(ActionResult::Complete {
+                state_fingerprint: "done".into(),
+                evidence_ref: "test:done".into(),
+            })]
+            .into(),
+            verifications: [Verification::Satisfied].into(),
+            ..FakeRuntime::default()
+        };
+
+        let report = run_auto(&mut disabled_runtime, "fixture task", RunConfig::default()).unwrap();
+
+        assert_eq!(disabled_runtime.delegation_outcomes, vec![false]);
+        assert_eq!(report.delegations_started, 0);
+    }
+
+    #[test]
+    fn concurrent_delegation_reservations_cannot_exceed_the_budget() {
+        let budget = DelegationBudget::new(4);
+        let handles: Vec<_> = (0..16)
+            .map(|_| {
+                let budget = budget.clone();
+                std::thread::spawn(move || budget.try_start())
+            })
+            .collect();
+
+        let successful_reservations = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("fixture thread should finish"))
+            .filter(|started| *started)
+            .count();
+
+        assert_eq!(successful_reservations, 4);
+        assert_eq!(budget.started(), 4);
+    }
+
+    #[test]
+    fn delegation_budget_cannot_exceed_the_engine_ceiling() {
+        let config = RunConfig {
+            max_delegations: MAX_DELEGATIONS + 1,
+            ..RunConfig::default()
+        };
+
+        assert!(run_auto(&mut FakeRuntime::default(), "fixture task", config).is_err());
     }
 
     #[test]
